@@ -1,0 +1,142 @@
+// hirsel.ai/testing accept: `hirsel run <testing> -- accept REPORT.json [DIR]` reads a
+// `hirsel test --json` report and writes each pending golden block of a failed test to
+// `DIR/NAME.golden`. DIR defaults to `golden`; REPORT.json and DIR are relative to the
+// directory the command runs in. It writes nothing when the report is malformed or two
+// blocks give one name different content.
+const USAGE: String = "usage: accept REPORT.json [DIR]\n"
+
+// The largest report accepted, in bytes.
+const MAX_REPORT: u64 = 1073741824
+
+pub fn main(argv: Args, cwd: Dir, out: Stdout, err: Stderr) -> Result[(), Exit] waits {
+    let count = args.len(argv)
+    if count < 2 || count > 3 {
+        return refuse(err, USAGE)
+    }
+    let Some(command) = args.get(argv, 0) else {
+        return refuse(err, USAGE)
+    }
+    if command != "accept" {
+        return refuse(err, USAGE)
+    }
+    let Some(report) = args.get(argv, 1) else {
+        return refuse(err, USAGE)
+    }
+    let into = match args.get(argv, 2) {
+        Some(d) => string.from(d),
+        None => string.from("golden"),
+    }
+    let mut source = string.new()
+    if let Error(_) = std.file.read_string_bounded(cwd, mut source, report, MAX_REPORT) {
+        let mut m = string.from("accept: cannot read ")
+        string.push(mut m, report)
+        string.push(mut m, "\n")
+        return refuse(err, m)
+    }
+    let pending = match collect(source) {
+        Ok(take p) => take p,
+        Error(take why) => {
+            let mut m = string.from("accept: ")
+            string.push(mut m, why)
+            string.push(mut m, "\n")
+            return refuse(err, m)
+        },
+    }
+    for block in pending {
+        let mut path = string.from(into)
+        string.push(mut path, "/")
+        string.push(mut path, block.name)
+        string.push(mut path, ".golden")
+        if let Error(_) = std.file.write(cwd, path, string.as_bytes(block.content)) {
+            let mut m = string.from("accept: cannot write ")
+            string.push(mut m, path)
+            string.push(mut m, "\n")
+            return refuse(err, m)
+        }
+        let mut m = string.from("wrote ")
+        string.push(mut m, path)
+        string.push(mut m, "\n")
+        let _ = stdout.write(out, m)
+    }
+    Ok(())
+}
+
+fn refuse(err: Stderr, message: String) -> Result[(), Exit] waits {
+    let _ = stderr.write(err, message)
+    Error(Exit(status: 2))
+}
+
+/// The pending blocks of every failed test row of a `hirsel test --json` report, sorted by
+/// name with duplicates of equal content merged, or why the report is refused.
+pub fn collect(report: String) -> Result[List[golden.Block], String] {
+    let mut found: List[golden.Block] = list.new()
+    region r {
+        let Ok(document) = std.json.parse(r, report) else {
+            return Error(string.from("the report is not JSON"))
+        }
+        let Obj(top) = document else {
+            return Error(string.from("the report is not a JSON object"))
+        }
+        let Some(tests) = std.json.find(top, "tests") else {
+            return Error(string.from("the report has no `tests`"))
+        }
+        let Arr(rows) = tests else {
+            return Error(string.from("`tests` is not an array"))
+        }
+        for row in rows {
+            let Obj(fields) = row else {
+                return Error(string.from("a test row is not an object"))
+            }
+            let failed = match std.json.find(fields, "passed") {
+                Some(False) => true,
+                Some(True) => false,
+                _ => return Error(string.from("a test row has no boolean `passed`")),
+            }
+            if !failed {
+                continue
+            }
+            let Some(output) = std.json.find(fields, "stdout") else {
+                continue
+            }
+            let Str(captured) = output else {
+                return Error(string.from("a test row's `stdout` is not a string"))
+            }
+            match golden.blocks(text.as_string(captured)) {
+                Ok(take bs) => for b in bs {
+                    list.push(mut found, golden.Block(name: string.from(b.name),
+                        content: string.from(b.content)))
+                },
+                Error(at) => {
+                    let mut m = string.from("a malformed golden block at byte ")
+                    string.push_u64(mut m, at)
+                    string.push(mut m, " of a test's stdout")
+                    return Error(take m)
+                },
+            }
+        }
+    }
+    merge(take found)
+}
+
+// Sorts by name and keeps one block per name; refuses two blocks of one name that differ.
+fn merge(take found: List[golden.Block]) -> Result[List[golden.Block], String] {
+    let mut sorted = take found
+    std.list.sort(mut sorted, fn(a: golden.Block, b: golden.Block) -> Order {
+        list.compare_bytes(string.as_bytes(a.name), string.as_bytes(b.name))
+    })
+    let mut out: List[golden.Block] = list.new()
+    for b in sorted {
+        let n = list.len(out)
+        if n > 0 && out[n - 1].name == b.name {
+            if out[n - 1].content != b.content {
+                let mut m = string.from("two tests give `")
+                string.push(mut m, b.name)
+                string.push(mut m, "` different content")
+                return Error(take m)
+            }
+            continue
+        }
+        list.push(mut out, golden.Block(name: string.from(b.name), content: string.from(b.content)))
+    }
+    Ok(take out)
+}

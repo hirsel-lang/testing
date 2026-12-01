@@ -1,0 +1,164 @@
+// hirsel.ai/testing golden: compare a value with a reviewed file, never write one. A test
+// reads `NAME.golden` through a read-only Dir grant. On a difference, or when the file is
+// missing, it prints the new content to stdout between the markers below and fails;
+// `accept` (accept.hirsel) reads `hirsel test --json` and writes the pending files.
+// The marker that opens a pending block: `MARK NAME LENGTH\n`, then LENGTH bytes of
+// content, then `\nEND\n`.
+const MARK: String = "@@hirsel.ai/testing golden v1 "
+
+const END: String = "@@end hirsel.ai/testing golden"
+
+/// Why a golden comparison failed. `name` is the name the test passed.
+/// - `Differs`: the file and the value differ; `line` is the first differing line of the
+///   file (1-based) and `diff` a unified diff from the file to the value.
+/// - `Missing`: there is no `NAME.golden`.
+/// - `Unreadable`: reading `NAME.golden` failed for another reason.
+/// - `Unrenderable`: `value` could not render the value as JSON.
+/// - `BadName`: the name is not one or more `/`-separated segments of `[A-Za-z0-9._-]`,
+///   other than `.` and `..`.
+pub type Golden = Differs(name: String, line: u64, diff: String) | Missing(name: String)
+    | Unreadable(name: String, error: std.file.Error) | Unrenderable(name: String, reason: String)
+    | BadName(name: String)
+
+/// Compares `got` with `NAME.golden` in `dir`. `Ok(())` when they are byte-equal. On
+/// `Differs` or `Missing` it first writes `got` to `out` as a pending block, which `accept`
+/// turns into the file. It never writes to `dir`.
+pub fn text(dir: Dir, out: Stdout, name: String, got: String) -> Result[(), Golden] waits {
+    if !valid_name(name) {
+        return Error(BadName(name: string.from(name)))
+    }
+    let mut path = string.from(name)
+    string.push(mut path, ".golden")
+    let mut want = string.new()
+    match std.file.read_string(dir, mut want, path) {
+        Ok(()) => {},
+        Error(Io(NotFound)) => {
+            pending(out, name, got)
+            return Error(Missing(name: string.from(name)))
+        },
+        Error(e) => return Error(Unreadable(name: string.from(name), error: e)),
+    }
+    let Some(line) = diff.first_line(want, got) else {
+        return Ok(())
+    }
+    pending(out, name, got)
+    Error(Differs(name: string.from(name), line, diff: diff.text(want, got)))
+}
+
+/// `text` of the value's JSON (`std.json.typed`), pretty-printed so a change shows as a
+/// change of lines.
+pub fn value[T: codec](dir: Dir, out: Stdout, name: String, got: T) -> Result[(), Golden] waits {
+    let prepared: Result[std.json.Format[T], std.json.TypedError] = std.json.typed()
+    let Ok(format) = prepared else {
+        return Error(Unrenderable(name: string.from(name), reason: "the type has no JSON format"))
+    }
+    let mut compact = string.new()
+    let mut scratch: Bytes = list.new()
+    if let Error(_) = std.json.push_typed(mut compact, format, got, mut scratch) {
+        return Error(Unrenderable(name: string.from(name), reason: "the value has no JSON form"))
+    }
+    let mut pretty = string.new()
+    region r {
+        let Ok(json) = std.json.parse(r, compact) else {
+            return Error(Unrenderable(name: string.from(name), reason: "the JSON did not parse"))
+        }
+        std.json.push_pretty(mut pretty, json)
+    }
+    string.push(mut pretty, "\n")
+    text(dir, out, name, pretty)
+}
+
+// Writes the pending block for `name`. A failed write leaves the test failed by its
+// returned error; `accept` then has nothing to write for it.
+fn pending(out: Stdout, name: String, got: String) waits {
+    let mut head = string.from(MARK)
+    string.push(mut head, name)
+    string.push(mut head, " ")
+    string.push_u64(mut head, string.byte_len(got))
+    string.push(mut head, "\n")
+    let _ = stdout.write(out, head)
+    let _ = stdout.write(out, got)
+    let mut tail = string.from("\n")
+    string.push(mut tail, END)
+    string.push(mut tail, "\n")
+    let _ = stdout.write(out, tail)
+}
+
+/// Whether `name` is one or more `/`-separated segments of `[A-Za-z0-9._-]`, none `.` or
+/// `..`.
+pub fn valid_name(name: String) -> bool {
+    let size = string.byte_len(name)
+    let data = string.as_bytes(name)
+    let mut start: u64 = 0
+    let mut i: u64 = 0
+    while i <= size {
+        if i == size || data[i] == b'/' {
+            let segment = string.slice(name, start, i)
+            if i == start || segment == "." || segment == ".." {
+                return false
+            }
+            start = i + 1
+        } else {
+            let c = data[i]
+            let ok = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <=
+                b'9') || c == b'.' || c == b'_' || c == b'-'
+            if !ok {
+                return false
+            }
+        }
+        i += 1
+    }
+    true
+}
+
+/// One pending block found in a test's stdout.
+pub type Block {
+    name: String,
+    content: String,
+}
+
+/// The pending blocks in `s`, in order. A malformed block (a bad name or length, or a
+/// missing end marker) ends the scan with `Error` and the byte offset of its marker.
+pub fn blocks(s: String) -> Result[List[Block], u64] {
+    let mut out: List[Block] = list.new()
+    let size = string.byte_len(s)
+    let mut at: u64 = 0
+    loop {
+        let Some(found) = string.find(s, at, MARK) else {
+            return Ok(take out)
+        }
+        // A marker counts only at the start of a line.
+        if found > 0 && string.as_bytes(s)[found - 1] != b'\n' {
+            at = found + 1
+            continue
+        }
+        let Some((head, after)) = string.next_line(s, found + string.byte_len(MARK)) else {
+            return Error(found)
+        }
+        let Some((name, digits)) = string.rsplit_once(head, " ") else {
+            return Error(found)
+        }
+        if !valid_name(name) {
+            return Error(found)
+        }
+        let parsed: Result[u64, ParseError] = int.parse(digits)
+        let Ok(length) = parsed else {
+            return Error(found)
+        }
+        if after > size || length > size - after {
+            return Error(found)
+        }
+        let end = after + length
+        if !string.is_boundary(s, end) {
+            return Error(found)
+        }
+        let mut close = string.from("\n")
+        string.push(mut close, END)
+        if !string.starts_with(string.slice(s, end, size), close) {
+            return Error(found)
+        }
+        list.push(mut out, Block(name: string.from(name), content: string.from(string.slice(s,
+            after, end))))
+        at = end + string.byte_len(close)
+    }
+}

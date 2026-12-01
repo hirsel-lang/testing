@@ -1,0 +1,82 @@
+// hirsel.ai/testing: table tests, float comparison, golden files and long-value diffs for
+// Hirsel tests. README.md states each contract.
+/// How one row of `each` failed: its body returned `Error(e)`, or it raised a cause.
+/// `site` is the cause's site word (`core.site_word`).
+pub type Failure[E] = Returned(E) | Raised(kind: CauseKind, site: u64)
+
+/// A failing row of `each`: its index in the table and how it failed.
+pub type Row[E] {
+    index: u64,
+    failure: Failure[E],
+}
+
+/// Why `each` failed: every failing row in table order, or the row whose isolation the
+/// current allowance refused (`isolate`'s `Capacity`), which stops the table there.
+pub type Table[E] = Rows(List[Row[E]]) | Refused(index: u64, rows: List[Row[E]])
+
+/// Runs `body` on every row of `cases`, each under `isolate`, and returns `Ok(())` when every
+/// row returned `Ok(())`. Otherwise it returns every failing row, not just the first: a row
+/// that returned `Error(e)` as `Returned(e)`, and a row that raised as `Raised` with the
+/// primary cause's kind and site word.
+pub fn each[C, E](cases: List[C], body: scoped[view] fn(C) -> Result[(), E]) -> Result[(), Table[
+    E]] {
+    let mut rows: List[Row[E]] = list.new()
+    let mut index: u64 = 0
+    while index < list.len(cases) {
+        match row(cases, index, body) {
+            Ok(Ok(Ok(()))) => {},
+            Ok(Ok(Error(take e))) => list.push(mut rows, Row(index, failure: Returned(take e))),
+            Ok(Error(causes)) => list.push(mut rows, Row(index, failure: primary(causes))),
+            Error(_) => return Error(Refused(index, rows: take rows)),
+        }
+        index += 1
+    }
+    if list.len(rows) == 0 {
+        Ok(())
+    } else {
+        Error(Rows(take rows))
+    }
+}
+
+fn row[C, E](cases: List[C], at: u64, body: scoped[view] fn(C) -> Result[(), E]) -> Result[Result[
+    Result[(), E], Causes], Capacity] {
+    isolate(fn() -> Result[(), E] {
+        body(cases[at])
+    })
+}
+
+fn primary[E](causes: Causes) -> Failure[E] {
+    for cause in causes {
+        return Raised(kind: clone(cause.kind), site: site_word(cause.site))
+    }
+    fail("testing.each: a failed row has no cause")
+}
+
+/// Whether `a` and `b` are equal within a relative tolerance `rel` or an absolute tolerance
+/// `abs`. False when either is NaN. True when they are equal (`+0` equals `-0`, and each
+/// infinity equals itself). Otherwise false when either is infinite, and for finite values
+/// true exactly when `|a - b| <= abs` or `|a - b| <= rel * max(|a|, |b|)`, each computed in F.
+/// A NaN or negative tolerance accepts nothing beyond equality.
+pub fn approx[F: float](a: F, b: F, rel: F, abs: F) -> bool {
+    if !float.eq(a, a) || !float.eq(b, b) {
+        return false
+    }
+    if float.eq(a, b) {
+        return true
+    }
+    if !finite(a) || !finite(b) {
+        return false
+    }
+    let gap = float.abs(a - b)
+    let big = if float.ge(float.abs(a), float.abs(b)) {
+        float.abs(a)
+    } else {
+        float.abs(b)
+    }
+    float.le(gap, abs) || float.le(gap, rel * big)
+}
+
+fn finite[F: float](x: F) -> bool {
+    let zero = x - x
+    float.eq(zero, zero)
+}

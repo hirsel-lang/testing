@@ -1,0 +1,67 @@
+// Laws of golden.text and golden.value that need a read-only Dir. tools/golden-laws.sh runs
+// them in a fixture package whose test grant names fixtures/golden by absolute path.
+// fixtures/golden holds `same.golden` = "alpha\nbeta\n", `other.golden` = "alpha\nbeta\ngamma\n"
+// and `record.golden`, and no `absent.golden`.
+@test
+fn golden_equal_content_passes(dir: Dir, out: Stdout) -> Result[(), golden.Golden] waits {
+    golden.text(dir, out, "same", "alpha\nbeta\n")
+}
+
+@test
+fn golden_difference_fails_at_first_differing_line(dir: Dir, out: Stdout) -> Result[(),
+    String] waits {
+    match golden.text(dir, out, "other", "alpha\nBETA\ngamma\n") {
+        Error(Differs(name, line, diff)) => {
+            assert(name == "other")
+            assert(line == 2)
+            assert(diff == "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n")
+        },
+        _ => return Error(string.from("a changed second line must be Differs at line 2")),
+    }
+    // A value that ends early differs at the line after its last.
+    match golden.text(dir, out, "other", "alpha\nbeta\n") {
+        Error(Differs(name: _, line: at, diff: _)) => assert(at == 3),
+        _ => return Error(string.from("a missing third line must be Differs at line 3")),
+    }
+    Ok(())
+}
+
+@test
+fn golden_missing_file_fails(dir: Dir, out: Stdout) -> Result[(), String] waits {
+    match golden.text(dir, out, "absent", "anything\n") {
+        Error(Missing(name)) => assert(name == "absent"),
+        _ => return Error(string.from("a missing golden file must fail as Missing")),
+    }
+    match golden.text(dir, out, "../same", "alpha\nbeta\n") {
+        Error(BadName(name: _)) => {},
+        _ => return Error(string.from("a name leaving the directory must be BadName")),
+    }
+    Ok(())
+}
+
+@test
+fn golden_dir_refuses_writes(dir: Dir) -> Result[(), String] waits {
+    // The grant is read-only: a write is refused by the host, and nothing appears.
+    let Error(_) = std.file.write(dir, "probe.golden", string.as_bytes("x")) else {
+        return Error(string.from("a write through the golden grant succeeded"))
+    }
+    let mut read = string.new()
+    let Error(Io(NotFound)) = std.file.read_string(dir, mut read, "probe.golden") else {
+        return Error(string.from("the refused write left a file"))
+    }
+    Ok(())
+}
+
+type Item: codec {
+    name: String,
+    count: u32,
+    tags: List[String],
+}
+
+@test
+fn golden_value_renders_pretty_json(dir: Dir, out: Stdout) -> Result[(), golden.Golden] waits {
+    let mut tags: List[String] = list.new()
+    list.push(mut tags, string.from("a"))
+    list.push(mut tags, string.from("b"))
+    golden.value(dir, out, "record", Item(name: string.from("widget"), count: 3, tags: take tags))
+}

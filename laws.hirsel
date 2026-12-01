@@ -1,0 +1,126 @@
+// Laws of hirsel.ai/testing's each, approx and golden blocks. The expectations are derived by
+// hand from README.md. golden_laws.hirsel holds the laws that read golden files.
+fn boom() {
+    fail("three")
+}
+
+// The site word of the failure in `boom`, read through an isolate of its own.
+fn boom_site() -> u64 {
+    if let Ok(Error(causes)) = isolate(fn() {
+        boom()
+    }) {
+        for cause in causes {
+            return site_word(cause.site)
+        }
+    }
+    fail("boom did not fail")
+}
+
+@test
+fn each_reports_every_failing_row() -> Result[(), String] {
+    let mut table: List[u64] = list.new()
+    let mut i: u64 = 0
+    while i < 5 {
+        list.push(mut table, i)
+        i += 1
+    }
+    let got = testing.each(table, fn(row: u64) -> Result[(), String] {
+        if row == 1 {
+            return Error(string.from("one"))
+        }
+        if row == 3 {
+            boom()
+        }
+        Ok(())
+    })
+    let Error(Rows(rows)) = got else {
+        return Error(string.from("rows 1 and 3 fail, so each must return Rows"))
+    }
+    assert(list.len(rows) == 2)
+    assert(rows[0].index == 1)
+    let Returned(e) = rows[0].failure else {
+        return Error(string.from("row 1 returned an error"))
+    }
+    assert(e == "one")
+    assert(rows[1].index == 3)
+    let Raised(kind: Fail(message), site) = rows[1].failure else {
+        return Error(string.from("row 3 raised Fail"))
+    }
+    assert(message == "three")
+    assert(site == boom_site())
+    let none = testing.each(table, fn(_row: u64) -> Result[(), String] {
+        Ok(())
+    })
+    let Ok(()) = none else {
+        return Error(string.from("a table with no failing row must pass"))
+    }
+    Ok(())
+}
+
+fn close(a: f64, b: f64, rel: f64, abs: f64) -> bool {
+    testing.approx(a, b, rel, abs)
+}
+
+fn f(bits: u64) -> f64 {
+    float.from_bits64(bits)
+}
+
+@test
+fn approx_follows_its_definition() -> Result[(), String] {
+    let nan = f(0x7FF8000000000000)
+    let inf = f(0x7FF0000000000000)
+    let ninf = f(0xFFF0000000000000)
+    let nzero = f(0x8000000000000000)
+    // NaN is never close, even to itself and with an infinite tolerance.
+    assert(!close(nan, nan, 1.0, inf))
+    assert(!close(nan, 1.0, 1.0, inf))
+    assert(!close(1.0, nan, 1.0, inf))
+    // Equal values are close with no tolerance, ±0 included, each infinity to itself.
+    assert(close(1.5, 1.5, 0.0, 0.0))
+    assert(close(0.0, nzero, 0.0, 0.0))
+    assert(close(inf, inf, 0.0, 0.0))
+    assert(close(ninf, ninf, 0.0, 0.0))
+    // An infinity is close to nothing else, whatever the tolerance.
+    assert(!close(inf, ninf, inf, inf))
+    assert(!close(inf, 1.0e308, inf, inf))
+    assert(!close(1.0e308, ninf, inf, inf))
+    // Absolute: |4 - 5| = 1.
+    assert(close(4.0, 5.0, 0.0, 1.0))
+    assert(!close(4.0, 5.0, 0.0, 0.5))
+    // Relative to the larger magnitude: 13/64 * 5 = 1.015625 covers 1, 13/64 * 4 would not.
+    assert(close(4.0, 5.0, 0.203125, 0.0))
+    assert(close(5.0, 4.0, 0.203125, 0.0))
+    assert(!close(4.0, 5.0, 0.1875, 0.0))
+    assert(close(-4.0, -5.0, 0.203125, 0.0))
+    // Either tolerance suffices.
+    assert(close(4.0, 5.0, 0.1875, 1.0))
+    // NaN and negative tolerances accept only equality.
+    assert(!close(1.0, 2.0, nan, nan))
+    assert(close(1.0, 1.0, nan, nan))
+    assert(!close(1.0, 2.0, -1.0, -1.0))
+    // Across zero: |1e-300 - -1e-300| = 2e-300.
+    assert(close(1.0e-300, -1.0e-300, 0.0, 2.0e-300))
+    assert(!close(1.0e-300, -1.0e-300, 0.0, 1.0e-300))
+    Ok(())
+}
+
+@test
+fn golden_blocks_round_trip() -> Result[(), String] {
+    // Content holding the end marker and no final newline still reads back whole.
+    let s =
+        "noise\n@@hirsel.ai/testing golden v1 a/b 5\nx\ny\nz\n@@end hirsel.ai/testing golden\nmore\n@@hirsel.ai/testing golden v1 c 0\n\n@@end hirsel.ai/testing golden\n"
+    let Ok(found) = golden.blocks(s) else {
+        return Error(string.from("well-formed blocks were refused"))
+    }
+    assert(list.len(found) == 2)
+    assert(found[0].name == "a/b")
+    assert(found[0].content == "x\ny\nz")
+    assert(found[1].name == "c")
+    assert(found[1].content == "")
+    // A length running past the end marker is refused.
+    let Error(0) = golden.blocks(
+        "@@hirsel.ai/testing golden v1 a 9\nx\n@@end hirsel.ai/testing golden\n") else {
+        return Error(string.from("a block whose length runs past its end marker must be refused"))
+    }
+    Ok(())
+}

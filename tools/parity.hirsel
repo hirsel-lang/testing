@@ -1,0 +1,67 @@
+// A digest of the pure core over a fixed stream of cases, for native/wasm32 parity.
+fn next(mut state: u64) -> u64 {
+    state = state ^ (state << 13)
+    state = state ^ (state >> 7)
+    state = state ^ (state << 17)
+    state
+}
+
+fn draw_text(mut state: u64, most: u64) -> String {
+    let mut out = string.new()
+    let n = next(mut state) % (most + 1)
+    let mut i: u64 = 0
+    while i < n {
+        let pick = match next(mut state) % 4 {
+            0 => "a\n",
+            1 => "b\n",
+            2 => "c\n",
+            _ => "d",
+        }
+        string.push(mut out, pick)
+        i += 1
+    }
+    out
+}
+
+fn draw_bytes(mut state: u64, most: u64) -> Bytes {
+    let mut out: Bytes = list.new()
+    let n = next(mut state) % (most + 1)
+    let mut i: u64 = 0
+    while i < n {
+        let byte: u8 = int.truncate(next(mut state) % 3)
+        list.push(mut out, byte)
+        i += 1
+    }
+    out
+}
+
+fn close(a: f64, b: f64, rel: f64, abs: f64) -> bool {
+    testing.approx(a, b, rel, abs)
+}
+
+pub fn sweep() -> String {
+    let mut out = string.new()
+    let mut state: u64 = 0x9E3779B97F4A7C15
+    let mut round: u64 = 0
+    while round < 400 {
+        let left = draw_text(mut state, 12)
+        let right = draw_text(mut state, 12)
+        string.push(mut out, diff.text(left, right))
+        match diff.first_line(left, right) {
+            Some(at) => string.push_u64(mut out, at),
+            None => string.push(mut out, "="),
+        }
+        let lb = draw_bytes(mut state, 70)
+        let rb = draw_bytes(mut state, 70)
+        string.push(mut out, diff.hex(lb, rb))
+        let a: f64 = float.from_bits64(next(mut state))
+        let b: f64 = float.from_bits64(next(mut state))
+        if close(a, b, 0.25, 1.0) {
+            string.push(mut out, "T")
+        } else {
+            string.push(mut out, "F")
+        }
+        round += 1
+    }
+    out
+}

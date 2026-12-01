@@ -1,0 +1,237 @@
+// Laws of the diff module. Oracles: an exhaustive longest-common-subsequence search, the
+// example of Myers' paper, and a byte-by-byte scan for the first difference.
+// xorshift64: a fixed stream of pseudo-random numbers, so every run checks the same cases.
+fn next(mut state: u64) -> u64 {
+    state = state ^ (state << 13)
+    state = state ^ (state >> 7)
+    state = state ^ (state << 17)
+    state
+}
+
+// A list of up to `most` lines drawn from a three-line alphabet.
+fn draw_lines(mut state: u64, most: u64) -> List[String] {
+    let mut out: List[String] = list.new()
+    let n = next(mut state) % (most + 1)
+    let mut i: u64 = 0
+    while i < n {
+        let pick = match next(mut state) % 3 {
+            0 => "a\n",
+            1 => "b\n",
+            _ => "c\n",
+        }
+        list.push(mut out, string.from(pick))
+        i += 1
+    }
+    out
+}
+
+// The longest common subsequence length, by trying every subset of `a`'s positions and
+// keeping the largest that is a subsequence of `b`.
+fn lcs_by_search(a: List[String], b: List[String]) -> u64 {
+    let n = list.len(a)
+    let mut best: u64 = 0
+    let mut mask: u64 = 0
+    while mask < (1 << n) {
+        let mut size: u64 = 0
+        let mut j: u64 = 0
+        let mut fits = true
+        let mut i: u64 = 0
+        while i < n && fits {
+            if (mask >> i) & 1 == 1 {
+                size += 1
+                while j < list.len(b) && b[j] != a[i] {
+                    j += 1
+                }
+                if j == list.len(b) {
+                    fits = false
+                } else {
+                    j += 1
+                }
+            }
+            i += 1
+        }
+        if fits && size > best {
+            best = size
+        }
+        mask += 1
+    }
+    best
+}
+
+// Applies `edits` to `a` and checks each step: Keep pairs equal lines, and the steps
+// consume both sides in order. Returns the result, or None when a step is out of order.
+fn apply(a: List[String], b: List[String], edits: List[Edit]) -> Option[List[String]] {
+    let mut out: List[String] = list.new()
+    let mut i: u64 = 0
+    let mut j: u64 = 0
+    for e in edits {
+        match e {
+            Keep(x, y) => {
+                if x != i || y != j || a[x] != b[y] {
+                    return None
+                }
+                list.push(mut out, string.from(a[x]))
+                i += 1
+                j += 1
+            },
+            Delete(x) => {
+                if x != i {
+                    return None
+                }
+                i += 1
+            },
+            Insert(y) => {
+                if y != j {
+                    return None
+                }
+                list.push(mut out, string.from(b[y]))
+                j += 1
+            },
+        }
+    }
+    if i != list.len(a) || j != list.len(b) {
+        return None
+    }
+    Some(take out)
+}
+
+fn changes(edits: List[Edit]) -> u64 {
+    let mut n: u64 = 0
+    for e in edits {
+        if !is_keep(e) {
+            n += 1
+        }
+    }
+    n
+}
+
+// Law: the script turns left into right, and its length is the edit distance
+// n + m - 2 * LCS, the fewest possible.
+fn check_script(a: List[String], b: List[String]) -> Result[(), String] {
+    let edits = script(a, b)
+    let Some(result) = apply(a, b, edits) else {
+        return Error(string.from("the script does not consume both sides in order"))
+    }
+    if result != b {
+        return Error(string.from("the script does not give the right side"))
+    }
+    let want = list.len(a) + list.len(b) - 2 * lcs_by_search(a, b)
+    let got = changes(edits)
+    if got != want {
+        let mut m = string.from("the script has ")
+        string.push_u64(mut m, got)
+        string.push(mut m, " changes; the fewest is ")
+        string.push_u64(mut m, want)
+        return Error(take m)
+    }
+    Ok(())
+}
+
+@test
+fn myers_script_is_minimal_on_random_lines() -> Result[(), String] {
+    let mut state: u64 = 0x9E3779B97F4A7C15
+    let mut round: u64 = 0
+    while round < 3000 {
+        let a = draw_lines(mut state, 9)
+        let b = draw_lines(mut state, 9)
+        check_script(a, b)?
+        round += 1
+    }
+    Ok(())
+}
+
+fn chars(s: String) -> List[String] {
+    let mut out: List[String] = list.new()
+    let mut i: u64 = 0
+    while i < string.byte_len(s) {
+        list.push(mut out, string.from(string.slice(s, i, i + 1)))
+        i += 1
+    }
+    out
+}
+
+@test
+fn myers_paper_example() -> Result[(), String] {
+    // Myers 1986, figure 1: A = abcabba, B = cbabac, D = 5.
+    let a = chars("abcabba")
+    let b = chars("cbabac")
+    check_script(a, b)?
+    if changes(script(a, b)) != 5 {
+        return Error(string.from("abcabba to cbabac is not 5 changes"))
+    }
+    // Disjoint sides, one empty side and equal sides.
+    check_script(chars("abc"), chars("xyz"))?
+    check_script(chars(""), chars("xyz"))?
+    check_script(chars("abc"), chars(""))?
+    check_script(chars("abcabc"), chars("abcabc"))?
+    Ok(())
+}
+
+@test
+fn text_diff_hunk() -> Result[(), String] {
+    // README's format: one hunk, its header counting three left and three right lines.
+    assert(text("a\nb\nc\n", "a\nx\nc\n") == "@@ -1,3 +1,3 @@\n a\n-b\n+x\n c\n")
+    // Only the final newline differs.
+    assert(text("a\nb", "a\nb\n") == "@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+b\n")
+    // Changes more than six kept lines apart are two hunks; nearer ones are one.
+    let left = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    assert(text(left, "x\n2\n3\n4\n5\n6\n7\n8\n9\ny\n") ==
+        "@@ -1,4 +1,4 @@\n-1\n+x\n 2\n 3\n 4\n@@ -7,4 +7,4 @@\n 7\n 8\n 9\n-10\n+y\n")
+    assert(text(left, "x\n2\n3\n4\n5\n6\n7\ny\n9\n10\n") ==
+        "@@ -1,10 +1,10 @@\n-1\n+x\n 2\n 3\n 4\n 5\n 6\n 7\n-8\n+y\n 9\n 10\n")
+    assert(text(left, left) == "")
+    Ok(())
+}
+
+fn draw_bytes(mut state: u64, most: u64) -> Bytes {
+    let mut out: Bytes = list.new()
+    let n = next(mut state) % (most + 1)
+    let mut i: u64 = 0
+    while i < n {
+        // Two values, so long equal runs are common and the first difference lands anywhere.
+        let byte: u8 = int.truncate(next(mut state) % 2)
+        list.push(mut out, byte)
+        i += 1
+    }
+    out
+}
+
+@test
+fn hex_window_holds_first_difference() -> Result[(), String] {
+    let mut state: u64 = 0xD1B54A32D192ED03
+    let mut round: u64 = 0
+    while round < 3000 {
+        let a = draw_bytes(mut state, 80)
+        // Mostly a copy of `a` with one byte changed or the tail cut, so differences sit
+        // past the first rows.
+        let mut b: Bytes = clone(a)
+        match next(mut state) % 3 {
+            0 => if list.len(b) > 0 {
+                let at = next(mut state) % list.len(b)
+                let flipped: u8 = b[at] ^ 1
+                let _ = list.set(mut b, at, flipped)
+            },
+            1 => list.truncate(mut b, next(mut state) % (list.len(b) + 1)),
+            _ => {
+                b = draw_bytes(mut state, 80)
+            },
+        }
+        let mut first: u64 = 0
+        while first < list.len(a) && first < list.len(b) && a[first] == b[first] {
+            first += 1
+        }
+        let equal = first == list.len(a) && first == list.len(b)
+        match window(a, b) {
+            None => assert(equal),
+            Some(w) => {
+                assert(!equal)
+                assert(w.first == first)
+                assert(w.lo <= first && first < w.hi)
+                assert(w.hi - w.lo <= 48)
+            },
+        }
+        assert((hex(a, b) == "") == equal)
+        round += 1
+    }
+    Ok(())
+}
