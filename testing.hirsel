@@ -58,9 +58,6 @@ fn primary[E](causes: Causes) -> Failure[E] {
 /// true exactly when `|a - b| <= abs` or `|a - b| <= rel * max(|a|, |b|)`, each computed in F.
 /// A NaN or negative tolerance accepts nothing beyond equality.
 pub fn approx[F: float](a: F, b: F, rel: F, abs: F) -> bool {
-    if !float.eq(a, a) || !float.eq(b, b) {
-        return false
-    }
     if float.eq(a, b) {
         return true
     }
@@ -68,10 +65,12 @@ pub fn approx[F: float](a: F, b: F, rel: F, abs: F) -> bool {
         return false
     }
     let gap = float.abs(a - b)
-    let big = if float.ge(float.abs(a), float.abs(b)) {
-        float.abs(a)
+    let left = float.abs(a)
+    let right = float.abs(b)
+    let big = if float.ge(left, right) {
+        left
     } else {
-        float.abs(b)
+        right
     }
     float.le(gap, abs) || float.le(gap, rel * big)
 }

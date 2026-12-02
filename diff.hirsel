@@ -23,19 +23,10 @@ type Edit: key = Keep(u64, u64) | Delete(u64) | Insert(u64)
 // final newline differs in its last line.
 fn lines(s: String) -> List[String] {
     let mut out: List[String] = list.new()
-    let size = string.byte_len(s)
-    let data = string.as_bytes(s)
-    let mut start: u64 = 0
-    let mut i: u64 = 0
-    while i < size {
-        if data[i] == b'\n' {
-            list.push(mut out, string.from(string.slice(s, start, i + 1)))
-            start = i + 1
-        }
-        i += 1
-    }
-    if start < size {
-        list.push(mut out, string.from(string.slice(s, start, size)))
+    let mut at = 0u64
+    while let Some((_, after)) = std.string.next_line(s, at) {
+        list.push(mut out, string.from(string.slice(s, at, after)))
+        at = after
     }
     out
 }
@@ -115,12 +106,9 @@ fn middle(a: List[String], a0: u64, a1: u64, b: List[String], b0: u64, b1: u64) 
     let offset = most + 1
     let mut forward: List[i64] = list.new()
     let mut backward: List[i64] = list.new()
-    let mut f: i64 = 0
-    while f < 2 * offset + 1 {
-        list.push(mut forward, 0)
-        list.push(mut backward, 0)
-        f += 1
-    }
+    let size: u64 = int.narrow(2 * offset + 1)
+    list.fill(mut forward, size, 0)
+    list.fill(mut backward, size, 0)
     let mut d: i64 = 0
     while d <= most {
         let mut k = -d
@@ -347,11 +335,7 @@ pub fn first_line(left: String, right: String) -> Option[u64] {
     if left == right {
         return None
     }
-    let size = if string.byte_len(left) < string.byte_len(right) {
-        string.byte_len(left)
-    } else {
-        string.byte_len(right)
-    }
+    let size = order.min(string.byte_len(left), string.byte_len(right))
     let l = string.as_bytes(left)
     let r = string.as_bytes(right)
     let mut number: u64 = 1
@@ -375,11 +359,7 @@ type Window: key {
 
 // None when the two sides are equal.
 fn window(left: Bytes, right: Bytes) -> Option[Window] {
-    let shorter = if list.len(left) < list.len(right) {
-        list.len(left)
-    } else {
-        list.len(right)
-    }
+    let shorter = order.min(list.len(left), list.len(right))
     let mut first: u64 = 0
     while first < shorter && left[first] == right[first] {
         first += 1
@@ -388,11 +368,7 @@ fn window(left: Bytes, right: Bytes) -> Option[Window] {
         return None
     }
     let row = first / ROW
-    let top = if row > ROWS_BEFORE {
-        row - ROWS_BEFORE
-    } else {
-        0
-    }
+    let top = int.saturating_sub(row, ROWS_BEFORE)
     Some(Window(first, lo: top * ROW, hi: (top + ROWS) * ROW))
 }
 
@@ -423,11 +399,7 @@ pub fn hex(left: Bytes, right: Bytes) -> String {
         hex_row(mut out, "+", right, at)
         if w.first >= at && w.first < at + ROW {
             string.push(mut out, "            ")
-            let mut c = at
-            while c < w.first {
-                string.push(mut out, "   ")
-                c += 1
-            }
+            string.push_fill(mut out, ' ', 3 * (w.first - at))
             string.push(mut out, "^^\n")
         }
         at += ROW

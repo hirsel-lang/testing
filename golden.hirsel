@@ -6,7 +6,7 @@
 // content, then `\nEND\n`.
 const MARK: String = "@@hirsel.ai/testing golden v1 "
 
-const END: String = "@@end hirsel.ai/testing golden"
+const END: String = "\n@@end hirsel.ai/testing golden\n"
 
 /// Why a golden comparison failed. `name` is the name the test passed.
 /// - `Differs`: the file and the value differ; `line` is the first differing line of the
@@ -81,37 +81,16 @@ fn pending(out: Stdout, name: String, got: String) waits {
     string.push(mut head, "\n")
     let _ = stdout.write(out, head)
     let _ = stdout.write(out, got)
-    let mut tail = string.from("\n")
-    string.push(mut tail, END)
-    string.push(mut tail, "\n")
-    let _ = stdout.write(out, tail)
+    let _ = stdout.write(out, END)
 }
 
 /// Whether `name` is one or more `/`-separated segments of `[A-Za-z0-9._-]`, none `.` or
 /// `..`.
 pub fn valid_name(name: String) -> bool {
-    let size = string.byte_len(name)
-    let data = string.as_bytes(name)
-    let mut start: u64 = 0
-    let mut i: u64 = 0
-    while i <= size {
-        if i == size || data[i] == b'/' {
-            let segment = string.slice(name, start, i)
-            if i == start || segment == "." || segment == ".." {
-                return false
-            }
-            start = i + 1
-        } else {
-            let c = data[i]
-            let ok = (c >= b'a' && c <= b'z') || (c >= b'A' && c <= b'Z') || (c >= b'0' && c <=
-                b'9') || c == b'.' || c == b'_' || c == b'-'
-            if !ok {
-                return false
-            }
-        }
-        i += 1
-    }
-    true
+    std.path.is_valid(name) && std.list.all(string.as_bytes(name), fn(c: u8) -> bool {
+        int.is_ascii_alpha(c) || int.is_ascii_digit(c) || c == b'.' || c == b'_' || c == b'-' ||
+            c == b'/'
+    })
 }
 
 /// One pending block found in a test's stdout.
@@ -155,13 +134,12 @@ pub fn blocks(s: String) -> Result[List[Block], u64] {
         if !string.is_boundary(s, end) {
             return Error(found)
         }
-        let mut close = string.from("\n")
-        string.push(mut close, END)
-        if !string.starts_with(string.slice(s, end, size), close) {
+        let marker_len = string.byte_len(END) - 1
+        if !string.starts_with(string.slice(s, end, size), string.slice(END, 0, marker_len)) {
             return Error(found)
         }
         list.push(mut out, Block(name: string.from(name), content: string.from(string.slice(s,
             after, end))))
-        at = end + string.byte_len(close)
+        at = end + marker_len
     }
 }
