@@ -16,8 +16,11 @@ const END: String = "@@end hirsel.ai/testing golden"
 /// - `Unrenderable`: `value` could not render the value as JSON.
 /// - `BadName`: the name is not one or more `/`-separated segments of `[A-Za-z0-9._-]`,
 ///   other than `.` and `..`.
-pub type Golden = Differs(name: String, line: u64, diff: String) | Missing(name: String)
-    | Unreadable(name: String, error: std.file.Error) | Unrenderable(name: String, reason: String)
+pub type Golden =
+    Differs(name: String, line: u64, diff: String)
+    | Missing(name: String)
+    | Unreadable(name: String, error: std.file.Error)
+    | Unrenderable(name: String, reason: String)
     | BadName(name: String)
 
 /// Compares `got` with `NAME.golden` in `dir`. `Ok(())` when they are byte-equal. On

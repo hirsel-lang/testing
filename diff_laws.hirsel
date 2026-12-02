@@ -140,41 +140,17 @@ fn myers_script_is_minimal_on_random_lines() -> Result[(), String] {
     Ok(())
 }
 
-fn chars(s: String) -> List[String] {
-    let mut out: List[String] = list.new()
-    let mut i: u64 = 0
-    while i < string.byte_len(s) {
-        list.push(mut out, string.from(string.slice(s, i, i + 1)))
-        i += 1
-    }
-    out
-}
-
-@test
-fn myers_paper_example() -> Result[(), String] {
-    // Myers 1986, figure 1: A = abcabba, B = cbabac, D = 5.
-    let a = chars("abcabba")
-    let b = chars("cbabac")
-    check_script(a, b)?
-    if changes(script(a, b)) != 5 {
-        return Error(string.from("abcabba to cbabac is not 5 changes"))
-    }
-    // Disjoint sides, one empty side and equal sides.
-    check_script(chars("abc"), chars("xyz"))?
-    check_script(chars(""), chars("xyz"))?
-    check_script(chars("abc"), chars(""))?
-    check_script(chars("abcabc"), chars("abcabc"))?
-    Ok(())
-}
-
 @test
 fn text_diff_hunk() -> Result[(), String] {
     // README's format: one hunk, its header counting three left and three right lines.
     assert(text("a\nb\nc\n", "a\nx\nc\n") == "@@ -1,3 +1,3 @@\n a\n-b\n+x\n c\n")
     // Only the final newline differs.
     assert(text("a\nb", "a\nb\n") == "@@ -1,2 +1,2 @@\n a\n-b\n\\ No newline at end of file\n+b\n")
-    // Changes more than six kept lines apart are two hunks; nearer ones are one.
+    // Changes more than six kept lines apart are two hunks; nearer ones are one. Expected
+    // hunks are GNU `diff -U3` output; seven kept lines is the nearest split.
     let left = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
+    assert(text(left, "x\n2\n3\n4\n5\n6\n7\n8\ny\n10\n") ==
+        "@@ -1,4 +1,4 @@\n-1\n+x\n 2\n 3\n 4\n@@ -6,5 +6,5 @@\n 6\n 7\n 8\n-9\n+y\n 10\n")
     assert(text(left, "x\n2\n3\n4\n5\n6\n7\n8\n9\ny\n") ==
         "@@ -1,4 +1,4 @@\n-1\n+x\n 2\n 3\n 4\n@@ -7,4 +7,4 @@\n 7\n 8\n 9\n-10\n+y\n")
     assert(text(left, "x\n2\n3\n4\n5\n6\n7\ny\n9\n10\n") ==

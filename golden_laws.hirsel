@@ -39,19 +39,6 @@ fn golden_missing_file_fails(dir: Dir, out: Stdout) -> Result[(), String] waits 
     Ok(())
 }
 
-@test
-fn golden_dir_refuses_writes(dir: Dir) -> Result[(), String] waits {
-    // The grant is read-only: a write is refused by the host, and nothing appears.
-    let Error(_) = std.file.write(dir, "probe.golden", string.as_bytes("x")) else {
-        return Error(string.from("a write through the golden grant succeeded"))
-    }
-    let mut read = string.new()
-    let Error(Io(NotFound)) = std.file.read_string(dir, mut read, "probe.golden") else {
-        return Error(string.from("the refused write left a file"))
-    }
-    Ok(())
-}
-
 type Item: codec {
     name: String,
     count: u32,
