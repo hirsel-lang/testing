@@ -1,7 +1,6 @@
 name: Package laws
 on:
-  schedule:
-    - cron: '41 5 * * *'
+  pull_request:
   push:
     branches: [main]
     tags: ['v*']
@@ -34,3 +33,5 @@ jobs:
         run: hirsel test . --locked --rerun --test-timeout 300 -j 2
       - name: Run the golden-file and accept laws
         run: tools/golden-laws.sh hirsel
+      - name: Check native and Wasm32 parity of the pure core
+        run: tools/wasm-parity.sh hirsel
