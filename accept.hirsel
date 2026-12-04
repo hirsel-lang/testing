@@ -103,8 +103,8 @@ pub fn collect(report: String) -> Result[List[golden.Block], String] {
             }
             match golden.blocks(text.as_string(captured)) {
                 Ok(take bs) => for b in bs {
-                    list.push(mut found, golden.Block(name: string.from(b.name),
-                        content: string.from(b.content)))
+                    list.push(mut found,
+                        golden.Block(name: string.from(b.name), content: string.from(b.content)))
                 },
                 Error(at) => {
                     let mut m = string.from("a malformed golden block at byte ")

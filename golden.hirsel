@@ -138,8 +138,8 @@ pub fn blocks(s: String) -> Result[List[Block], u64] {
         if !string.starts_with(string.slice(s, end, size), string.slice(END, 0, marker_len)) {
             return Error(found)
         }
-        list.push(mut out, Block(name: string.from(name), content: string.from(string.slice(s,
-            after, end))))
+        list.push(mut out,
+            Block(name: string.from(name), content: string.from(string.slice(s, after, end))))
         at = end + marker_len
     }
 }
