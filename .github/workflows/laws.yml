@@ -1,38 +1,26 @@
 name: Package laws
+
 on:
   pull_request:
   push:
     branches: [main]
     tags: ['v*']
+  schedule:
+    - cron: '0 3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
 
-jobs:
-  released-toolchain:
-    uses: hirsel-lang/.github/.github/workflows/released-toolchain.yml@main
-    with:
-      package-allow: '{".":"Dir,Stdout,Stderr,Args"}'
+concurrency:
+  group: laws-${{ github.ref }}
+  cancel-in-progress: true
 
+jobs:
   laws:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@c0d19bc1976d1e777f43f163c7fe201866ac9b8c # v0.4.4-pre
-      - name: Fetch locked dependencies
-        run: hirsel fetch . --locked
-      - name: Check the format, the package and its authority
-        run: |
-          hirsel fmt --check .
-          hirsel check . --frozen
-          hirsel audit . --frozen
-      - name: Run the package laws
-        run: hirsel test . --locked --rerun --test-timeout 300 -j 2
-      - name: Run the golden-file and accept laws
-        run: tools/golden-laws.sh hirsel
-      - name: Check native and Wasm32 parity of the pure core
-        run: tools/wasm-parity.sh hirsel
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@main
+    with:
+      allow: '{".":"Dir,Stdout,Stderr,Args"}'
+      checks: |
+        tools/golden-laws.sh hirsel
+        tools/wasm-parity.sh hirsel
