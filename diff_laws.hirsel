@@ -149,12 +149,18 @@ fn text_diff_hunk() -> Result[(), String] {
     // Changes more than six kept lines apart are two hunks; nearer ones are one. Expected
     // hunks are GNU `diff -U3` output; seven kept lines is the nearest split.
     let left = "1\n2\n3\n4\n5\n6\n7\n8\n9\n10\n"
-    assert(text(left, "x\n2\n3\n4\n5\n6\n7\n8\ny\n10\n") ==
-        "@@ -1,4 +1,4 @@\n-1\n+x\n 2\n 3\n 4\n@@ -6,5 +6,5 @@\n 6\n 7\n 8\n-9\n+y\n 10\n")
-    assert(text(left, "x\n2\n3\n4\n5\n6\n7\n8\n9\ny\n") ==
-        "@@ -1,4 +1,4 @@\n-1\n+x\n 2\n 3\n 4\n@@ -7,4 +7,4 @@\n 7\n 8\n 9\n-10\n+y\n")
-    assert(text(left, "x\n2\n3\n4\n5\n6\n7\ny\n9\n10\n") ==
-        "@@ -1,10 +1,10 @@\n-1\n+x\n 2\n 3\n 4\n 5\n 6\n 7\n-8\n+y\n 9\n 10\n")
+    assert(
+        text(left, "x\n2\n3\n4\n5\n6\n7\n8\ny\n10\n")
+            == "@@ -1,4 +1,4 @@\n-1\n+x\n 2\n 3\n 4\n@@ -6,5 +6,5 @@\n 6\n 7\n 8\n-9\n+y\n 10\n",
+    )
+    assert(
+        text(left, "x\n2\n3\n4\n5\n6\n7\n8\n9\ny\n")
+            == "@@ -1,4 +1,4 @@\n-1\n+x\n 2\n 3\n 4\n@@ -7,4 +7,4 @@\n 7\n 8\n 9\n-10\n+y\n",
+    )
+    assert(
+        text(left, "x\n2\n3\n4\n5\n6\n7\ny\n9\n10\n")
+            == "@@ -1,10 +1,10 @@\n-1\n+x\n 2\n 3\n 4\n 5\n 6\n 7\n-8\n+y\n 9\n 10\n",
+    )
     assert(text(left, left) == "")
     Ok(())
 }

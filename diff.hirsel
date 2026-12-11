@@ -1,3 +1,5 @@
+//! Readable line diffs for text and windowed hex diffs for binary test mismatches.
+
 // hirsel.ai/testing diff: a line diff for text (`text`) and a windowed hex diff for bytes
 // (`hex`). Both
 // return a String to put in an `Error`; an empty String means the two sides are equal.
@@ -41,8 +43,15 @@ fn script(a: List[String], b: List[String]) -> List[Edit] {
 }
 
 // Appends a minimal script from a[a0..a1] to b[b0..b1].
-fn split(a: List[String], a0: u64, a1: u64, b: List[String], b0: u64, b1: u64, mut out: List[
-    Edit]) {
+fn split(
+    a: List[String],
+    a0: u64,
+    a1: u64,
+    b: List[String],
+    b0: u64,
+    b1: u64,
+    mut out: List[Edit],
+) {
     let mut lo_a = a0
     let mut lo_b = b0
     while lo_a < a1 && lo_b < b1 && a[lo_a] == b[lo_b] {
@@ -131,8 +140,12 @@ fn middle(a: List[String], a0: u64, a1: u64, b: List[String], b0: u64, b1: u64) 
             if odd && c >= -(d - 1) && c <= d - 1 {
                 let back: u64 = int.narrow(c + offset)
                 if x + backward[back] >= n {
-                    return Snake(x0: a0 + int.narrow(x0), y0: b0 + int.narrow(y0), x1: a0 +
-                        int.narrow(x), y1: b0 + int.narrow(y))
+                    return Snake(
+                        x0: a0 + int.narrow(x0),
+                        y0: b0 + int.narrow(y0),
+                        x1: a0 + int.narrow(x),
+                        y1: b0 + int.narrow(y),
+                    )
                 }
             }
             k += 2
@@ -157,8 +170,12 @@ fn middle(a: List[String], a0: u64, a1: u64, b: List[String], b0: u64, b1: u64) 
             if !odd && c >= -d && c <= d {
                 let fore: u64 = int.narrow(c + offset)
                 if x + forward[fore] >= n {
-                    return Snake(x0: a1 - int.narrow(x), y0: b1 - int.narrow(y), x1: a1 -
-                        int.narrow(x0), y1: b1 - int.narrow(y0))
+                    return Snake(
+                        x0: a1 - int.narrow(x),
+                        y0: b1 - int.narrow(y),
+                        x1: a1 - int.narrow(x0),
+                        y1: b1 - int.narrow(y0),
+                    )
                 }
             }
             k += 2
@@ -268,8 +285,14 @@ fn position(a: List[String], b: List[String], edits: List[Edit], at: u64) -> (u6
     (list.len(a) + 1, list.len(b) + 1)
 }
 
-fn hunk(mut out: String, a: List[String], b: List[String], edits: List[Edit], start: u64,
-    stop: u64) {
+fn hunk(
+    mut out: String,
+    a: List[String],
+    b: List[String],
+    edits: List[Edit],
+    start: u64,
+    stop: u64,
+) {
     let mut left: u64 = 0
     let mut right: u64 = 0
     let mut k = start

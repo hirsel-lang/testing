@@ -8,8 +8,10 @@ fn golden_equal_content_passes(dir: Dir, out: Stdout) -> Result[(), golden.Golde
 }
 
 @test
-fn golden_difference_fails_at_first_differing_line(dir: Dir, out: Stdout) -> Result[(),
-    String] waits {
+fn golden_difference_fails_at_first_differing_line(
+    dir: Dir,
+    out: Stdout,
+) -> Result[(), String] waits {
     match golden.text(dir, out, "other", "alpha\nBETA\ngamma\n") {
         Error(Differs(name, line, diff)) => {
             assert(name == "other")

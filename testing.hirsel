@@ -1,3 +1,5 @@
+//! Table-driven tests, floating-point comparisons, and assertion helpers for Hirsel.
+
 // hirsel.ai/testing: table tests, float comparison, golden files and long-value diffs for
 // Hirsel tests. README.md states each contract.
 /// How one row of `each` failed: its body returned `Error(e)`, or it raised a cause.
@@ -18,8 +20,10 @@ pub type Table[E] = Rows(List[Row[E]]) | Refused(index: u64, rows: List[Row[E]])
 /// row returned `Ok(())`. Otherwise it returns every failing row, not just the first: a row
 /// that returned `Error(e)` as `Returned(e)`, and a row that raised as `Raised` with the
 /// primary cause's kind and site word.
-pub fn each[C, E](cases: List[C], body: scoped[view] fn(C) -> Result[(), E]) -> Result[(), Table[
-    E]] {
+pub fn each[C, E](
+    cases: List[C],
+    body: scoped[view] fn(C) -> Result[(), E],
+) -> Result[(), Table[E]] {
     let mut rows: List[Row[E]] = list.new()
     let mut index: u64 = 0
     while index < list.len(cases) {
@@ -38,11 +42,16 @@ pub fn each[C, E](cases: List[C], body: scoped[view] fn(C) -> Result[(), E]) -> 
     }
 }
 
-fn row[C, E](cases: List[C], at: u64, body: scoped[view] fn(C) -> Result[(), E]) -> Result[Result[
-    Result[(), E], Causes], Capacity] {
-    isolate(fn() -> Result[(), E] {
-        body(cases[at])
-    })
+fn row[C, E](
+    cases: List[C],
+    at: u64,
+    body: scoped[view] fn(C) -> Result[(), E],
+) -> Result[Result[Result[(), E], Causes], Capacity] {
+    isolate(
+        fn() -> Result[(), E] {
+            body(cases[at])
+        },
+    )
 }
 
 fn primary[E](causes: Causes) -> Failure[E] {

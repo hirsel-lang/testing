@@ -1,10 +1,11 @@
 pkg_v1.Package(
     name: "hirsel.ai/testing",
-    version: "0.1.1",
+    version: "0.1.2",
     min_hirsel: "0.5.0",
     description: Some(
         "Table tests, float comparison, golden files and long-value diffs for Hirsel tests.",
     ),
+    topics: Some(["testing", "golden", "diff", "assertions", "dev"]),
     charge: ChargeV1,
     sources: [
         ("testing.hirsel", "testing"),

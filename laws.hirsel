@@ -6,9 +6,11 @@ fn boom() {
 
 // The site word of the failure in `boom`, read through an isolate of its own.
 fn boom_site() -> u64 {
-    if let Ok(Error(causes)) = isolate(fn() {
-        boom()
-    }) {
+    if let Ok(Error(causes)) = isolate(
+        fn() {
+            boom()
+        },
+    ) {
         for cause in causes {
             return site_word(cause.site)
         }
@@ -24,15 +26,18 @@ fn each_reports_every_failing_row() -> Result[(), String] {
         list.push(mut table, i)
         i += 1
     }
-    let got = testing.each(table, fn(row: u64) -> Result[(), String] {
-        if row == 1 {
-            return Error(string.from("one"))
-        }
-        if row == 3 {
-            boom()
-        }
-        Ok(())
-    })
+    let got = testing.each(
+        table,
+        fn(row: u64) -> Result[(), String] {
+            if row == 1 {
+                return Error(string.from("one"))
+            }
+            if row == 3 {
+                boom()
+            }
+            Ok(())
+        },
+    )
     let Error(Rows(rows)) = got else {
         return Error(string.from("rows 1 and 3 fail, so each must return Rows"))
     }
@@ -48,9 +53,12 @@ fn each_reports_every_failing_row() -> Result[(), String] {
     }
     assert(message == "three")
     assert(site == boom_site())
-    let none = testing.each(table, fn(_row: u64) -> Result[(), String] {
-        Ok(())
-    })
+    let none = testing.each(
+        table,
+        fn(_row: u64) -> Result[(), String] {
+            Ok(())
+        },
+    )
     let Ok(()) = none else {
         return Error(string.from("a table with no failing row must pass"))
     }
@@ -118,8 +126,11 @@ fn golden_blocks_round_trip() -> Result[(), String] {
     assert(found[1].name == "c")
     assert(found[1].content == "")
     // A length running past the end marker is refused.
-    let Error(0) = golden.blocks(
-        "@@hirsel.ai/testing golden v1 a 9\nx\n@@end hirsel.ai/testing golden\n") else {
+    let Error(
+        0,
+    ) = golden.blocks(
+        "@@hirsel.ai/testing golden v1 a 9\nx\n@@end hirsel.ai/testing golden\n",
+    ) else {
         return Error(string.from("a block whose length runs past its end marker must be refused"))
     }
     Ok(())

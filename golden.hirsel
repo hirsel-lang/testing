@@ -1,3 +1,5 @@
+//! Golden file comparison helpers that verify outputs against reviewed fixtures.
+
 // hirsel.ai/testing golden: compare a value with a reviewed file, never write one. A test
 // reads `NAME.golden` through a read-only Dir grant. On a difference, or when the file is
 // missing, it prints the new content to stdout between the markers below and fails;
@@ -87,10 +89,18 @@ fn pending(out: Stdout, name: String, got: String) waits {
 /// Whether `name` is one or more `/`-separated segments of `[A-Za-z0-9._-]`, none `.` or
 /// `..`.
 pub fn valid_name(name: String) -> bool {
-    std.path.is_valid(name) && std.list.all(string.as_bytes(name), fn(c: u8) -> bool {
-        int.is_ascii_alpha(c) || int.is_ascii_digit(c) || c == b'.' || c == b'_' || c == b'-' ||
-            c == b'/'
-    })
+    std.path.is_valid(name)
+        && std.list.all(
+            string.as_bytes(name),
+            fn(c: u8) -> bool {
+                int.is_ascii_alpha(c)
+                    || int.is_ascii_digit(c)
+                    || c == b'.'
+                    || c == b'_'
+                    || c == b'-'
+                    || c == b'/'
+            },
+        )
 }
 
 /// One pending block found in a test's stdout.
@@ -138,8 +148,10 @@ pub fn blocks(s: String) -> Result[List[Block], u64] {
         if !string.starts_with(string.slice(s, end, size), string.slice(END, 0, marker_len)) {
             return Error(found)
         }
-        list.push(mut out,
-            Block(name: string.from(name), content: string.from(string.slice(s, after, end))))
+        list.push(
+            mut out,
+            Block(name: string.from(name), content: string.from(string.slice(s, after, end))),
+        )
         at = end + marker_len
     }
 }

@@ -1,3 +1,5 @@
+//! CLI runner to review and accept updated golden test outputs from JSON test reports.
+
 // hirsel.ai/testing accept: `hirsel run <testing> -- accept REPORT.json [DIR]` reads a
 // `hirsel test --json` report and writes each pending golden block of a failed test to
 // `DIR/NAME.golden`. DIR defaults to `golden`; REPORT.json and DIR are relative to the
@@ -103,8 +105,10 @@ pub fn collect(report: String) -> Result[List[golden.Block], String] {
             }
             match golden.blocks(text.as_string(captured)) {
                 Ok(take bs) => for b in bs {
-                    list.push(mut found,
-                        golden.Block(name: string.from(b.name), content: string.from(b.content)))
+                    list.push(
+                        mut found,
+                        golden.Block(name: string.from(b.name), content: string.from(b.content)),
+                    )
                 },
                 Error(at) => {
                     let mut m = string.from("a malformed golden block at byte ")
@@ -121,9 +125,12 @@ pub fn collect(report: String) -> Result[List[golden.Block], String] {
 // Sorts by name and keeps one block per name; refuses two blocks of one name that differ.
 fn merge(take found: List[golden.Block]) -> Result[List[golden.Block], String] {
     let mut sorted = take found
-    std.list.sort(mut sorted, fn(a: golden.Block, b: golden.Block) -> Order {
-        list.compare_bytes(string.as_bytes(a.name), string.as_bytes(b.name))
-    })
+    std.list.sort(
+        mut sorted,
+        fn(a: golden.Block, b: golden.Block) -> Order {
+            list.compare_bytes(string.as_bytes(a.name), string.as_bytes(b.name))
+        },
+    )
     let mut out: List[golden.Block] = list.new()
     for b in sorted {
         let n = list.len(out)
