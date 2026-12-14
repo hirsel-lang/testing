@@ -324,13 +324,13 @@ fn hunk(
         at_right
     }
     string.push(mut out, "@@ -")
-    string.push_u64(mut out, l)
+    string.push(mut out, "\(l)")
     string.push(mut out, ",")
-    string.push_u64(mut out, left)
+    string.push(mut out, "\(left)")
     string.push(mut out, " +")
-    string.push_u64(mut out, r)
+    string.push(mut out, "\(r)")
     string.push(mut out, ",")
-    string.push_u64(mut out, right)
+    string.push(mut out, "\(right)")
     string.push(mut out, " @@\n")
     k = start
     while k < stop {
@@ -405,13 +405,13 @@ pub fn hex(left: Bytes, right: Bytes) -> String {
         return out
     }
     string.push(mut out, "bytes differ at offset ")
-    string.push_u64(mut out, w.first)
+    string.push(mut out, "\(w.first)")
     string.push(mut out, " (0x")
     string.push_uint(mut out, w.first, 16, 1, '0')
     string.push(mut out, "); left has ")
-    string.push_u64(mut out, list.len(left))
+    string.push(mut out, "\(list.len(left))")
     string.push(mut out, " bytes, right has ")
-    string.push_u64(mut out, list.len(right))
+    string.push(mut out, "\(list.len(right))")
     string.push(mut out, "\n")
     let mut at = w.lo
     while at < w.hi {

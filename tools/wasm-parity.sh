@@ -11,5 +11,5 @@ cp "$root"/testing.hirsel "$root"/golden.hirsel "$root"/diff.hirsel "$root"/acce
     "$root"/hirsel.lock "$root"/tools/parity.hirsel "$work"/
 # Compute admits no launch grants, so the copy drops the program and the tests.
 sed -e 's|("accept.hirsel", "accept"),|("accept.hirsel", "accept"),\n        ("parity.hirsel", "parity"),|' \
-    -e '/program: /d' -e '/tests: /d' "$root"/hirsel.hcfg > "$work"/hirsel.hcfg
+    -e '/program: /d' -e '/^    tests: /,/^    )),$/d' "$root"/hirsel.hcfg > "$work"/hirsel.hcfg
 "$hirsel" compute parity "$work" --export hirsel.ai/testing@0/parity/sweep --input ""

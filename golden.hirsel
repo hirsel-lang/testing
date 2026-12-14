@@ -79,7 +79,7 @@ fn pending(out: Stdout, name: String, got: String) waits {
     let mut head = string.from(MARK)
     string.push(mut head, name)
     string.push(mut head, " ")
-    string.push_u64(mut head, string.byte_len(got))
+    string.push(mut head, "\(string.byte_len(got))")
     string.push(mut head, "\n")
     let _ = stdout.write(out, head)
     let _ = stdout.write(out, got)

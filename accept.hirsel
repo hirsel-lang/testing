@@ -79,8 +79,11 @@ pub fn collect(report: String) -> Result[List[golden.Block], String] {
         let Obj(top) = document else {
             return Error(string.from("the report is not a JSON object"))
         }
-        let Some(tests) = std.json.find(top, "tests") else {
-            return Error(string.from("the report has no `tests`"))
+        let Some(Obj(result)) = std.json.find(top, "result") else {
+            return Error(string.from("the report has no `result` object"))
+        }
+        let Some(tests) = std.json.find(result, "tests") else {
+            return Error(string.from("the report's `result` has no `tests`"))
         }
         let Arr(rows) = tests else {
             return Error(string.from("`tests` is not an array"))
@@ -112,7 +115,7 @@ pub fn collect(report: String) -> Result[List[golden.Block], String] {
                 },
                 Error(at) => {
                     let mut m = string.from("a malformed golden block at byte ")
-                    string.push_u64(mut m, at)
+                    string.push(mut m, "\(at)")
                     string.push(mut m, " of a test's stdout")
                     return Error(take m)
                 },

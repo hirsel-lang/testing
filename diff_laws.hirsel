@@ -119,9 +119,9 @@ fn check_script(a: List[String], b: List[String]) -> Result[(), String] {
     let got = changes(edits)
     if got != want {
         let mut m = string.from("the script has ")
-        string.push_u64(mut m, got)
+        string.push(mut m, "\(got)")
         string.push(mut m, " changes; the fewest is ")
-        string.push_u64(mut m, want)
+        string.push(mut m, "\(want)")
         return Error(take m)
     }
     Ok(())

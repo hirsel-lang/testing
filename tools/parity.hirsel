@@ -48,7 +48,7 @@ pub fn sweep() -> String {
         let right = draw_text(mut state, 12)
         string.push(mut out, diff.text(left, right))
         match diff.first_line(left, right) {
-            Some(at) => string.push_u64(mut out, at),
+            Some(at) => string.push(mut out, "\(at)"),
             None => string.push(mut out, "="),
         }
         let lb = draw_bytes(mut state, 70)
