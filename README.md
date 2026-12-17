@@ -120,7 +120,18 @@ it reads the pending blocks of the row's `stdout` and writes each to `DIR/NAME.g
 `DIR` defaults to `golden`. Both paths are relative to the directory the command runs
 in. Rows that passed are skipped. Two blocks for one name must have the same content;
 otherwise, or when the report or a block is malformed, `accept` writes nothing and exits
-2. A directory in `NAME` must already exist.
+2. `DIR` and any directory in `NAME` must already exist: `accept` opens each once, without
+following a final symbolic link, before it writes anything, and writes nothing and exits 2
+when one cannot be opened. `DIR` `.` is the working directory. Nothing outside `DIR` is
+written.
+
+Each file is written with `std.file.replace`: a temp file beside it, synced, renamed over
+it, then the directory synced. A reader or a crash sees the old contents or the new ones,
+never a mix, and a symbolic link at `NAME.golden` is refused rather than followed. The
+files are replaced one at a time, so the set is not atomic: when a write fails `accept`
+exits 2, the files it reported as `wrote` are written, and the failed file is unchanged.
+If only the directory sync fails, `accept` says the file was written but may not survive
+a crash, and exits 2.
 
 Review the written files with `git diff` before committing them. There is no mode in
 which a test writes its own golden file, in CI or anywhere else.
@@ -156,7 +167,8 @@ bytes differ at offset 18 (0x12); left has 40 bytes, right has 41
 
 ## Laws
 
-`hirsel test . --locked` runs the laws in `laws.hirsel` and `diff_laws.hirsel`.
+`hirsel test . --locked` runs the laws in `laws.hirsel`, `diff_laws.hirsel` and
+`accept_laws.hirsel`; the last writes `accept`'s files in each test's private directory.
 `tools/golden-laws.sh HIRSEL` runs the laws that read golden files (`golden_laws.hirsel`)
 and the `accept` law, end to end, each in a fixture package with an absolute read-only
 grant: today a test grant cannot name a directory of its own package by a relative path.

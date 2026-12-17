@@ -16,9 +16,13 @@ pkg_v1.Package(
     dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
     program: Some(Program(module: Some("accept"), grants: Some([Dir("."), Stdout, Stderr]))),
     tests: Some(Tests(
-        sources: [("laws.hirsel", "laws"), ("diff_laws.hirsel", "diff")],
+        sources: [
+            ("laws.hirsel", "laws"),
+            ("diff_laws.hirsel", "diff"),
+            ("accept_laws.hirsel", "accept_laws"),
+        ],
         root_limit: Some(67108864),
-        grants: [],
+        grants: [Dir(".")],
         runs: [],
     )),
 )

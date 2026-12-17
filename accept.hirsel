@@ -3,8 +3,10 @@
 // hirsel.ai/testing accept: `hirsel run <testing> -- accept REPORT.json [DIR]` reads a
 // `hirsel test --json` report and writes each pending golden block of a failed test to
 // `DIR/NAME.golden`. DIR defaults to `golden`; REPORT.json and DIR are relative to the
-// directory the command runs in. It writes nothing when the report is malformed or two
-// blocks give one name different content.
+// directory the command runs in. It writes nothing when the report is malformed, two
+// blocks give one name different content, or DIR or a directory in a NAME cannot be
+// opened. Each file is replaced with `std.file.replace`, so it holds its old or its new
+// contents, never a mix; a failure part way through leaves the earlier files written.
 const USAGE: String = "usage: accept REPORT.json [DIR]\n"
 
 // The largest report accepted, in bytes.
@@ -44,28 +46,144 @@ pub fn main(argv: Args, cwd: Dir, out: Stdout, err: Stderr) -> Result[(), Exit] 
             return refuse(err, m)
         },
     }
-    for block in pending {
-        let mut path = string.from(into)
-        string.push(mut path, "/")
-        string.push(mut path, block.name)
-        string.push(mut path, ".golden")
-        if let Error(_) = std.file.write(cwd, path, string.as_bytes(block.content)) {
-            let mut m = string.from("accept: cannot write ")
-            string.push(mut m, path)
-            string.push(mut m, "\n")
-            return refuse(err, m)
-        }
+    let outcome = write(cwd, into, pending)
+    let mut i: u64 = 0
+    while i < outcome.written {
         let mut m = string.from("wrote ")
-        string.push(mut m, path)
+        string.push(mut m, target_path(into, pending[i].name))
         string.push(mut m, "\n")
         let _ = stdout.write(out, m)
+        i += 1
     }
-    Ok(())
+    let mut m = string.new()
+    match outcome.failure {
+        None => return Ok(()),
+        Some(CannotOpen(path)) => {
+            string.push(mut m, "accept: cannot open directory ")
+            string.push(mut m, path)
+            string.push(mut m, "; nothing written\n")
+        },
+        Some(CannotWrite(path)) => {
+            string.push(mut m, "accept: cannot write ")
+            string.push(mut m, path)
+            string.push(mut m, "; it is unchanged\n")
+        },
+        Some(WrittenUnsynced(path)) => {
+            string.push(mut m, "accept: wrote ")
+            string.push(mut m, path)
+            string.push(mut m, " but could not sync its directory; it may not survive a crash\n")
+        },
+    }
+    refuse(err, m)
 }
 
 fn refuse(err: Stderr, message: String) -> Result[(), Exit] waits {
     let _ = stderr.write(err, message)
     Error(Exit(status: 2))
+}
+
+/// Why `write` stopped, with the path (`DIR/NAME.golden`, or the directory) it concerns.
+/// - `CannotOpen`: DIR or a directory in a NAME could not be opened; nothing was written.
+/// - `CannotWrite`: this file could not be replaced and is unchanged.
+/// - `WrittenUnsynced`: this file holds the new contents, but its directory's sync failed, so
+///   whether it survives a host crash is unknown.
+pub type Failure = CannotOpen(String) | CannotWrite(String) | WrittenUnsynced(String)
+
+/// What `write` did: the first `written` blocks were written, in order, and `failure` is
+/// why it stopped before the rest, if it did.
+pub type Outcome {
+    written: u64,
+    failure: Option[Failure],
+}
+
+// A block's file: the directory it goes in, and its name there.
+type Target {
+    dir: Dir,
+    file: String,
+}
+
+// An opened directory below DIR, by its path relative to DIR ("" for DIR itself).
+type Opened {
+    path: String,
+    dir: Dir,
+}
+
+/// Writes each block to `DIR/NAME.golden` below `cwd`, in order, with `std.file.replace`.
+/// It first opens DIR (`.` is `cwd` itself) and every directory a NAME names, once each and
+/// never through a final symbolic link, and writes nothing unless all open. Nothing outside
+/// DIR is written. Without blocks it opens and writes nothing.
+pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome waits {
+    if list.len(blocks) == 0 {
+        return Outcome(written: 0, failure: None)
+    }
+    let root = if into == "." {
+        cwd
+    } else {
+        match std.dir.narrow(cwd, into) {
+            Ok(d) => d,
+            Error(_) => return Outcome(written: 0, failure: Some(CannotOpen(string.from(into)))),
+        }
+    }
+    let mut opened: List[Opened] = list.new()
+    list.push(mut opened, Opened(path: string.new(), dir: root))
+    let mut targets: List[Target] = list.new()
+    for b in blocks {
+        let (parent, leaf) = match string.rsplit_once(b.name, "/") {
+            Some((p, l)) => (string.from(p), string.from(l)),
+            None => (string.new(), string.from(b.name)),
+        }
+        let mut found: Option[Dir] = None
+        for o in opened {
+            if o.path == parent {
+                found = Some(o.dir)
+                break
+            }
+        }
+        let dir = match found {
+            Some(d) => d,
+            None => match std.dir.narrow(root, parent) {
+                Ok(d) => {
+                    list.push(mut opened, Opened(path: string.from(parent), dir: d))
+                    d
+                },
+                Error(_) => {
+                    let mut path = string.from(into)
+                    string.push(mut path, "/")
+                    string.push(mut path, parent)
+                    return Outcome(written: 0, failure: Some(CannotOpen(take path)))
+                },
+            },
+        }
+        let mut file = take leaf
+        string.push(mut file, ".golden")
+        list.push(mut targets, Target(dir, file: take file))
+    }
+    let mut written: u64 = 0
+    for t in targets {
+        let content = string.as_bytes(blocks[written].content)
+        match std.file.replace(t.dir, t.file, content) {
+            Ok(()) => {},
+            Error(NotReplaced(_)) => {
+                let path = target_path(into, blocks[written].name)
+                return Outcome(written, failure: Some(CannotWrite(path)))
+            },
+            Error(Unsynced(_)) => {
+                let path = target_path(into, blocks[written].name)
+                return Outcome(written, failure: Some(WrittenUnsynced(path)))
+            },
+        }
+        written += 1
+    }
+    Outcome(written, failure: None)
+}
+
+// `DIR/NAME.golden`, the path a block is reported under.
+fn target_path(into: String, name: String) -> String {
+    let mut path = string.from(into)
+    string.push(mut path, "/")
+    string.push(mut path, name)
+    string.push(mut path, ".golden")
+    take path
 }
 
 /// The pending blocks of every failed test row of a `hirsel test --json` report, sorted by

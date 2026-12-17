@@ -1,0 +1,149 @@
+// Laws of accept's collect and write. Each test gets a private, writable working directory.
+// Oracles: the block format and refusals stated in README.md, and the files read back.
+fn check(ok: bool, message: String) -> Result[(), String] {
+    if ok {
+        Ok(())
+    } else {
+        Error(string.from(message))
+    }
+}
+
+fn read(d: Dir, p: String) -> Option[String] waits {
+    let mut s = string.new()
+    match std.file.read_string(d, mut s, p) {
+        Ok(()) => Some(take s),
+        Error(_) => None,
+    }
+}
+
+fn refused(r: Result[List[golden.Block], String]) -> bool {
+    match r {
+        Error(_) => true,
+        Ok(_) => false,
+    }
+}
+
+// The outcome's failure, as a word.
+fn failure(o: accept.Outcome) -> String {
+    match o.failure {
+        None => "none",
+        Some(CannotOpen(_)) => "open",
+        Some(CannotWrite(_)) => "write",
+        Some(WrittenUnsynced(_)) => "unsynced",
+    }
+}
+
+fn block(name: String, content: String) -> golden.Block {
+    golden.Block(name: string.from(name), content: string.from(content))
+}
+
+// The names in `d`'s root, sorted, joined by spaces.
+fn names(d: Dir) -> String waits {
+    let mut entries: List[std.dir.Entry] = list.new()
+    result.unwrap(std.dir.list(d, mut entries, None))
+    let mut all: List[String] = list.new()
+    for e in entries {
+        list.push(mut all, string.from(e.name))
+    }
+    std.list.sort(
+        mut all,
+        fn(a: String, b: String) -> Order {
+            list.compare_bytes(string.as_bytes(a), string.as_bytes(b))
+        },
+    )
+    let mut out = string.new()
+    for n in all {
+        if string.byte_len(out) > 0 {
+            string.push(mut out, " ")
+        }
+        string.push(mut out, n)
+    }
+    take out
+}
+
+@test
+fn malformed_reports_are_refused() -> Result[(), String] {
+    check(refused(accept.collect("not json")), "non-JSON accepted")?
+    check(refused(accept.collect("{\"result\":{}}")), "a report without tests accepted")?
+    check(
+        refused(accept.collect("{\"result\":{\"tests\":[{\"stdout\":\"\"}]}}")),
+        "a row without passed accepted",
+    )?
+    let truncated =
+        "{\"result\":{\"tests\":[{\"passed\":false,\"stdout\":\"@@hirsel.ai/testing golden v1 a 9\\nshort\"}]}}"
+    check(refused(accept.collect(truncated)), "a truncated block accepted")?
+    Ok(())
+}
+
+@test
+fn duplicate_names_must_agree() -> Result[(), String] {
+    let same =
+        "{\"result\":{\"tests\":[{\"passed\":false,\"stdout\":\"@@hirsel.ai/testing golden v1 a 2\\nx\\n\\n@@end hirsel.ai/testing golden\\n\"},{\"passed\":false,\"stdout\":\"@@hirsel.ai/testing golden v1 a 2\\nx\\n\\n@@end hirsel.ai/testing golden\\n\"},{\"passed\":true,\"stdout\":\"@@hirsel.ai/testing golden v1 b 2\\nx\\n\\n@@end hirsel.ai/testing golden\\n\"}]}}"
+    match accept.collect(same) {
+        Ok(take bs) => {
+            check(list.len(bs) == 1, "equal duplicates not merged, or a passed row read")?
+            check(bs[0].name == "a" && bs[0].content == "x\n", "merged block changed")?
+        },
+        Error(_) => return Error(string.from("equal duplicates refused")),
+    }
+    let differ =
+        "{\"result\":{\"tests\":[{\"passed\":false,\"stdout\":\"@@hirsel.ai/testing golden v1 a 2\\nx\\n\\n@@end hirsel.ai/testing golden\\n\"},{\"passed\":false,\"stdout\":\"@@hirsel.ai/testing golden v1 a 2\\ny\\n\\n@@end hirsel.ai/testing golden\\n\"}]}}"
+    check(refused(accept.collect(differ)), "conflicting duplicates accepted")
+}
+
+@test
+fn a_bad_destination_changes_nothing(d: Dir) -> Result[(), String] waits {
+    result.unwrap(std.dir.create_dir(d, "golden"))
+    result.unwrap(std.file.write(d, "golden/a.golden", b"old\n"))
+    let mut blocks: List[golden.Block] = list.new()
+    list.push(mut blocks, block("a", "new\n"))
+    let missing = accept.write(d, "absent", blocks)
+    check(missing.written == 0, "wrote into an absent DIR")?
+    check(failure(missing) == "open", "an absent DIR is not CannotOpen")?
+    check(names(d) == "golden", "an absent DIR was created")?
+    // A directory a later NAME needs is missing: the earlier file is not written either.
+    list.push(mut blocks, block("sub/b", "b\n"))
+    let nested = accept.write(d, "golden", blocks)
+    check(nested.written == 0, "wrote before every directory was open")?
+    check(failure(nested) == "open", "a missing NAME directory is not CannotOpen")?
+    check(read(d, "golden/a.golden") == Some("old\n"), "a.golden changed")?
+    check(names(d) == "golden", "a directory outside DIR was created")?
+    check(names(result.unwrap(std.dir.narrow(d, "golden"))) == "a.golden", "DIR gained a file")?
+    // A file that cannot be replaced stays as it was: here a directory holds its name.
+    result.unwrap(std.dir.create_dir(d, "golden/c.golden"))
+    let mut first: List[golden.Block] = list.new()
+    list.push(mut first, block("c", "c\n"))
+    let denied = accept.write(d, "golden", first)
+    check(denied.written == 0, "a refused file was counted")?
+    check(failure(denied) == "write", "a refused file is not CannotWrite")?
+    check(names(result.unwrap(std.dir.narrow(d, "golden"))) == "a.golden c.golden", "temp left")
+}
+
+@test
+fn accepted_files_hold_the_new_values(d: Dir) -> Result[(), String] waits {
+    result.unwrap(std.dir.create_dir(d, "golden"))
+    result.unwrap(std.dir.create_dir(d, "golden/sub"))
+    result.unwrap(std.file.write(d, "golden/current.golden", b"kept\n"))
+    result.unwrap(std.file.write(d, "golden/stale.golden", b"old\nlonger than new\n"))
+    let mut blocks: List[golden.Block] = list.new()
+    list.push(mut blocks, block("fresh", "first\n"))
+    list.push(mut blocks, block("stale", "new\n"))
+    list.push(mut blocks, block("sub/deep", "deep\n"))
+    let outcome = accept.write(d, "golden", blocks)
+    check(outcome.written == 3 && failure(outcome) == "none", "accept did not write all three")?
+    check(read(d, "golden/current.golden") == Some("kept\n"), "current.golden changed")?
+    check(read(d, "golden/stale.golden") == Some("new\n"), "stale.golden is not the new value")?
+    check(read(d, "golden/fresh.golden") == Some("first\n"), "fresh.golden is not the new value")?
+    check(read(d, "golden/sub/deep.golden") == Some("deep\n"), "sub/deep.golden is wrong")?
+    let listed = names(result.unwrap(std.dir.narrow(d, "golden")))
+    check(listed == "current.golden fresh.golden stale.golden sub", "accept left other files")?
+    // `.` is the working directory itself.
+    let mut here: List[golden.Block] = list.new()
+    list.push(mut here, block("top", "t\n"))
+    check(accept.write(d, ".", here).written == 1, "DIR `.` refused")?
+    check(read(d, "top.golden") == Some("t\n"), "DIR `.` did not write top.golden")?
+    // No blocks: nothing is opened, so an absent DIR is no error.
+    let empty: List[golden.Block] = list.new()
+    let none = accept.write(d, "absent", empty)
+    check(none.written == 0 && failure(none) == "none", "no blocks with an absent DIR failed")
+}
