@@ -120,8 +120,8 @@ it reads the pending blocks of the row's `stdout` and writes each to `DIR/NAME.g
 `DIR` defaults to `golden`. Both paths are relative to the directory the command runs
 in. Rows that passed are skipped. Two blocks for one name must have the same content;
 otherwise, or when the report or a block is malformed, `accept` writes nothing and exits
-2. `DIR` and any directory in `NAME` must already exist: `accept` opens each once, without
-following a final symbolic link, before it writes anything, and writes nothing and exits 2
+2. `DIR` and any directory in `NAME` must already exist: `accept` opens each once, one path
+component at a time and through no symbolic link, before it writes anything, and writes nothing and exits 2
 when one cannot be opened. `DIR` `.` is the working directory. Nothing outside `DIR` is
 written.
 

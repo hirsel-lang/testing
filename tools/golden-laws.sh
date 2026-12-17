@@ -7,6 +7,11 @@
 # 2. The accept law, end to end: on a fixture package whose golden tests fail (one file
 #    missing, one stale) and pass (one current), `accept` writes exactly the two pending
 #    files with the tests' values, and a rerun of the tests passes.
+# 3. The accept link law: accept follows no symbolic link, neither a NAME.golden leaf nor
+#    any directory component, final or intermediate, of DIR or of a NAME. Each case runs
+#    in its own private fixture whose links point at a private directory outside it (and,
+#    for one, at a directory inside it); accept exits 2, prints no `wrote` line, and every
+#    link and its target are unchanged.
 #
 # Usage: tools/golden-laws.sh HIRSEL   (run from the package root)
 set -euo pipefail
@@ -14,7 +19,8 @@ hirsel=${1:?usage: tools/golden-laws.sh HIRSEL}
 root=$(pwd)
 laws=$(mktemp -d)
 work=$(mktemp -d)
-trap 'rm -rf "$laws" "$work"' EXIT
+links=$(mktemp -d)
+trap 'rm -rf "$laws" "$work" "$links"' EXIT
 
 cp -r "$root/fixtures/golden" "$laws/golden"
 cp "$root/golden.hirsel" "$root/diff.hirsel" "$root/golden_laws.hirsel" "$laws/"
@@ -84,3 +90,80 @@ printf 'first\n' | cmp -s - "$work/golden/fresh.golden" || fail "fresh.golden is
 
 "$hirsel" test "$work" --rerun > /dev/null || fail "the rerun after accept does not pass"
 echo "accept law: held"
+
+# A report with one failed row whose stdout holds a pending block of `new\n` per name.
+report() {
+    printf '{"result":{"tests":[{"passed":false,"stdout":"'
+    for n in "$@"; do
+        printf '@@hirsel.ai/testing golden v1 %s 4\\nnew\\n\\n@@end hirsel.ai/testing golden\\n' "$n"
+    done
+    printf '"}]}}'
+}
+
+# Every entry below $1 with its type, link target and file digest.
+tree() {
+    (cd "$1" && find . -printf '%y %p %l\n' | sort && find . -type f -exec sha256sum {} + | sort)
+}
+
+# link_case NAME DIR BLOCK...: runs accept in $links/NAME/work with DIR and the blocks, and
+# checks that it refused and that nothing in the case changed.
+link_case() {
+    local name=$1 case=$links/$1 into=$2
+    shift 2
+    report "$@" > "$case/work/report.json"
+    local before
+    before=$(tree "$case")
+    set +e
+    (cd "$case/work" && "$hirsel" run "$root" -- accept report.json "$into") \
+        > "$case/stdout" 2> "$case/stderr"
+    local status=$?
+    set -e
+    [ "$status" = 2 ] || fail "$name: exit $status, want 2"
+    [ ! -s "$case/stdout" ] || fail "$name: reported a write: $(cat "$case/stdout")"
+    rm "$case/work/report.json" "$case/stdout" "$case/stderr"
+    report "$@" > "$case/work/report.json"
+    [ "$(tree "$case")" = "$before" ] || fail "$name: accept changed the fixture"
+    rm "$case/work/report.json"
+}
+
+# Each case: work/ is where accept runs, outside/ is what its links point at.
+new_case() {
+    mkdir -p "$links/$1/work/golden" "$links/$1/outside"
+}
+
+# The NAME.golden leaf is a link to a file outside.
+new_case leaf
+printf 'outside\n' > "$links/leaf/outside/leaf.golden"
+ln -s "$links/leaf/outside/leaf.golden" "$links/leaf/work/golden/leaf.golden"
+link_case leaf golden leaf
+
+# DIR's final component is a link to a directory outside.
+new_case dir_final
+rmdir "$links/dir_final/work/golden"
+ln -s "$links/dir_final/outside" "$links/dir_final/work/golden"
+link_case dir_final golden a
+
+# DIR's intermediate component is a link to a directory outside.
+new_case dir_middle
+mkdir "$links/dir_middle/outside/golden"
+ln -s "$links/dir_middle/outside" "$links/dir_middle/work/via"
+link_case dir_middle via/golden a
+
+# DIR's intermediate component is a link that stays inside the working directory.
+new_case dir_inside
+mkdir -p "$links/dir_inside/work/real/golden"
+ln -s real "$links/dir_inside/work/alias"
+link_case dir_inside alias/golden a
+
+# A NAME's final directory is a link outside; the earlier block is not written either.
+new_case name_final
+ln -s "$links/name_final/outside" "$links/name_final/work/golden/sub"
+link_case name_final golden a sub/x
+
+# A NAME's intermediate directory is a link outside.
+new_case name_middle
+mkdir "$links/name_middle/outside/inner"
+ln -s "$links/name_middle/outside" "$links/name_middle/work/golden/mid"
+link_case name_middle golden mid/inner/x
+
+echo "accept link law: held"

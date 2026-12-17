@@ -110,8 +110,9 @@ type Opened {
 
 /// Writes each block to `DIR/NAME.golden` below `cwd`, in order, with `std.file.replace`.
 /// It first opens DIR (`.` is `cwd` itself) and every directory a NAME names, once each and
-/// never through a final symbolic link, and writes nothing unless all open. Nothing outside
-/// DIR is written. Without blocks it opens and writes nothing.
+/// one path component at a time, so no symbolic link is followed at any component, and
+/// writes nothing unless all open. Nothing outside DIR is written. Without blocks it opens
+/// and writes nothing.
 pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome waits {
     if list.len(blocks) == 0 {
         return Outcome(written: 0, failure: None)
@@ -119,7 +120,7 @@ pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome wait
     let root = if into == "." {
         cwd
     } else {
-        match std.dir.narrow(cwd, into) {
+        match pin(cwd, into) {
             Ok(d) => d,
             Error(_) => return Outcome(written: 0, failure: Some(CannotOpen(string.from(into)))),
         }
@@ -141,7 +142,7 @@ pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome wait
         }
         let dir = match found {
             Some(d) => d,
-            None => match std.dir.narrow(root, parent) {
+            None => match pin(root, parent) {
                 Ok(d) => {
                     list.push(mut opened, Opened(path: string.from(parent), dir: d))
                     d
@@ -175,6 +176,29 @@ pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome wait
         written += 1
     }
     Outcome(written, failure: None)
+}
+
+// The directory `p` below `d`, opened one component at a time. `std.dir.narrow` never
+// follows a final symbolic link, so pinning each component in turn follows none at all,
+// even one that resolves inside `d`.
+fn pin(d: Dir, p: String) -> Result[Dir, ()] waits {
+    let mut at = d
+    let mut start: u64 = 0
+    let size = string.byte_len(p)
+    loop {
+        let end = match string.find(p, start, "/") {
+            Some(i) => i,
+            None => size,
+        }
+        let Ok(next) = std.dir.narrow(at, string.slice(p, start, end)) else {
+            return Error(())
+        }
+        at = next
+        if end == size {
+            return Ok(at)
+        }
+        start = end + 1
+    }
 }
 
 // `DIR/NAME.golden`, the path a block is reported under.
