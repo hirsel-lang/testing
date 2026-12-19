@@ -7,9 +7,7 @@ hirsel=$1
 root=$(cd "$(dirname "$0")/.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
-cp "$root"/testing.hirsel "$root"/golden.hirsel "$root"/diff.hirsel "$root"/accept.hirsel \
-    "$root"/hirsel.lock "$root"/tools/parity.hirsel "$work"/
-# Compute admits no launch grants, so the copy drops the program and the tests.
-sed -e 's|("accept.hirsel", "accept"),|("accept.hirsel", "accept"),\n        ("parity.hirsel", "parity"),|' \
-    -e '/program: /d' -e '/^    tests: /,/^    )),$/d' "$root"/hirsel.hcfg > "$work"/hirsel.hcfg
-"$hirsel" compute parity "$work" --export hirsel.ai/testing@0/parity/sweep --input ""
+cp "$root"/pure/*.hirsel "$root"/pure/hirsel.lock "$root"/tools/parity.hirsel "$work"/
+sed -e '/^    sources: /a\        ("parity.hirsel", "parity"),' \
+    -e '/^    tests: /,/^    )),$/d' "$root"/pure/hirsel.hcfg > "$work"/hirsel.hcfg
+"$hirsel" compute parity "$work" --export hirsel.ai/testing/pure@0/parity/sweep --input ""

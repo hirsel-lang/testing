@@ -23,7 +23,7 @@ links=$(mktemp -d)
 trap 'rm -rf "$laws" "$work" "$links"' EXIT
 
 cp -r "$root/fixtures/golden" "$laws/golden"
-cp "$root/golden.hirsel" "$root/diff.hirsel" "$root/golden_laws.hirsel" "$laws/"
+cp "$root/golden.hirsel" "$root/pure/diff.hirsel" "$root/golden_laws.hirsel" "$laws/"
 cat > "$laws/hirsel.hcfg" <<HCFG
 pkg_v1.Package(
     name: "local/golden_laws",
@@ -39,7 +39,7 @@ HCFG
 
 # The fixture compiles this package's golden and diff modules as its own.
 mkdir -p "$work/golden"
-cp "$root/golden.hirsel" "$root/diff.hirsel" "$work/"
+cp "$root/golden.hirsel" "$root/pure/diff.hirsel" "$work/"
 printf 'kept\n' > "$work/golden/current.golden"
 printf 'old\n' > "$work/golden/stale.golden"
 cat > "$work/fixture.hirsel" <<'HIRSEL'

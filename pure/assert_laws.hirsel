@@ -1,0 +1,248 @@
+fn failure(body: scoped[view] fn()) -> String {
+    if let Ok(Error(causes)) = isolate(
+        fn() {
+            body()
+        },
+    ) {
+        for cause in causes {
+            if let Fail(message) = cause.kind {
+                return string.from(message)
+            }
+        }
+    }
+    fail("expected a Fail cause")
+}
+
+fn diagnostic(expected: String, body: scoped[view] fn()) {
+    let actual = failure(body)
+    assert(actual == expected, "expected \(std.show.text(expected)), got \(std.show.text(actual))")
+}
+
+fn success() -> Result[u64, String] {
+    Ok(42)
+}
+
+fn refused() -> Result[u64, String] {
+    Error("bad frame")
+}
+
+@test
+fn assertions_pass_and_extract_payloads() {
+    assert.eq(assert.ok(success()), 42u64)
+    assert.ne("one", "two")
+    assert.eq_str(assert.err(refused()), "bad frame")
+    assert.err_contains(refused(), "frame")
+    let present: Option[String] = Some("yes")
+    let absent: Option[u8] = None
+    assert.eq_str(assert.some(take present), "yes")
+    assert.none(absent)
+    assert.contains("abc", "")
+    assert.starts_with("abc", "ab")
+    assert.ends_with("abc", "bc")
+    assert.len(b"abc", 3)
+    assert.eq_bytes(b"a\0", b"a\0")
+}
+
+@test
+fn value_diagnostics() {
+    diagnostic(
+        "eq\nexpected: 42\n  actual: 7",
+        fn() {
+            assert.eq(7u64, 42u64)
+        },
+    )
+    diagnostic(
+        "ne\nexpected distinct values, both were \"a\\nb\"",
+        fn() {
+            assert.ne("a\nb", "a\nb")
+        },
+    )
+    diagnostic(
+        "expected Ok, got Error(\"bad frame\")",
+        fn() {
+            let _ = assert.ok(refused())
+        },
+    )
+    diagnostic(
+        "expected Error, got Ok(42)",
+        fn() {
+            let _ = assert.err(success())
+        },
+    )
+    diagnostic(
+        "expected Error containing \"tag\", got Error(\"bad frame\")",
+        fn() {
+            assert.err_contains(refused(), "tag")
+        },
+    )
+    diagnostic(
+        "expected Error containing \"tag\", got Ok(42)",
+        fn() {
+            assert.err_contains(success(), "tag")
+        },
+    )
+    diagnostic(
+        "expected Some, got None",
+        fn() {
+            let absent: Option[u64] = None
+            let _ = assert.some(take absent)
+        },
+    )
+    diagnostic(
+        "expected None, got Some(42)",
+        fn() {
+            assert.none(Some(42u64))
+        },
+    )
+    diagnostic(
+        "expected length: 1\n  actual: 0",
+        fn() {
+            assert.len(b"", 1)
+        },
+    )
+}
+
+@test
+fn string_diagnostics() {
+    diagnostic(
+        "expected substring: \"x\"\n  actual: \"ab\"",
+        fn() {
+            assert.contains("ab", "x")
+        },
+    )
+    diagnostic(
+        "expected prefix: \"b\"\n  actual: \"ab\"",
+        fn() {
+            assert.starts_with("ab", "b")
+        },
+    )
+    diagnostic(
+        "expected suffix: \"a\"\n  actual: \"ab\"",
+        fn() {
+            assert.ends_with("ab", "a")
+        },
+    )
+    diagnostic(
+        "eq_str (- expected, + actual)\n@@ -1,3 +1,3 @@\n a\n-b\n+x\n c\n",
+        fn() {
+            assert.eq_str("a\nx\nc\n", "a\nb\nc\n")
+        },
+    )
+}
+
+@test
+fn binary_diagnostics() {
+    diagnostic(
+        "eq_bytes (- expected, + actual, length delta -1)\nbytes differ at offset 1 (0x1); left has 2 bytes, right has 1\n- 00000000  61 ff .. .. .. .. .. .. .. .. .. .. .. .. .. ..\n+ 00000000  61 .. .. .. .. .. .. .. .. .. .. .. .. .. .. ..\n               ^^\n",
+        fn() {
+            assert.eq_bytes(b"a", b"a\xff")
+        },
+    )
+    let delta = failure(
+        fn() {
+            assert.eq_bytes(b"abc", b"")
+        },
+    )
+    assert(string.contains(delta, "length delta +3"))
+    assert(string.contains(delta, "offset 0 (0x0)"))
+    let same_size = failure(
+        fn() {
+            assert.eq_bytes(b"abc", b"axc")
+        },
+    )
+    assert(string.contains(same_size, "offset 1 (0x1)"))
+}
+
+@test
+fn float_thresholds() {
+    let inf = float.from_bits64(0x7ff0000000000000)
+    let nan = float.from_bits64(0x7ff8000000000000)
+    let tiny = float.from_bits64(1)
+    assert.approx_f64(1.25, 1.0, 0.25, 0)
+    assert.approx_f64(float.from_bits64(0x3ff0000000000001), 1.0, 0.0, 1)
+    assert.approx_f64(-tiny, tiny, 0.0, 2)
+    assert.approx_f64(-0.0, 0.0, 0.0, 0)
+    assert.approx_f64(inf, inf, 0.0, 0)
+    let _ = failure(
+        fn() {
+            assert.approx_f64(-tiny, tiny, 0.0, 1)
+        },
+    )
+    let _ = failure(
+        fn() {
+            assert.approx_f64(nan, nan, inf, 1)
+        },
+    )
+    let _ = failure(
+        fn() {
+            assert.approx_f64(inf, float.from_bits64(0x7fefffffffffffff), inf, 1)
+        },
+    )
+    diagnostic(
+        "approx_f64 (epsilon 0.125, max ULPs 1)\nexpected: 1.5\n  actual: 1.75",
+        fn() {
+            assert.approx_f64(1.75, 1.5, 0.125, 1)
+        },
+    )
+}
+
+fn captured(status: Termination, truncated: bool) -> std.exec.Output {
+    std.exec.Output(
+        termination: status,
+        stdout: std.exec.Capture(data: b"ok\n", truncated),
+        stderr: std.exec.Capture(data: b"warn\n", truncated: false),
+    )
+}
+
+@test
+fn cli_checks_status_and_each_stream() {
+    let output = captured(Exited(2), false)
+    cli.exit(output, 2)
+    cli.stdout(output, "ok\n")
+    cli.stderr(output, "warn\n")
+    diagnostic(
+        "expected exit 0, got exit 2",
+        fn() {
+            cli.exit(output, 0)
+        },
+    )
+    diagnostic(
+        "expected exit 1, got signal 9",
+        fn() {
+            cli.exit(captured(Signalled(9), false), 1)
+        },
+    )
+    diagnostic(
+        "stdout truncated after 3 bytes",
+        fn() {
+            cli.stdout(captured(Exited(0), true), "ok\n")
+        },
+    )
+    diagnostic(
+        "stderr (- expected, + actual)\n@@ -1,1 +1,1 @@\n-ok\n+warn\n",
+        fn() {
+            cli.stderr(output, "ok\n")
+        },
+    )
+}
+
+@test
+fn invalid_bytes_cannot_pass_as_text() {
+    let output = std.exec.Output(
+        termination: Exited(0),
+        stdout: std.exec.Capture(data: b"x\xff", truncated: false),
+        stderr: std.exec.Capture(data: b"", truncated: false),
+    )
+    let message = failure(
+        fn() {
+            cli.stdout(output, "x")
+        },
+    )
+    assert(string.starts_with(message, "stdout is not UTF-8\nbytes differ at offset 1 (0x1)"))
+    diagnostic(
+        "fill_pattern: empty pattern",
+        fn() {
+            let _ = vectors.fill_pattern(b"", 1)
+        },
+    )
+}

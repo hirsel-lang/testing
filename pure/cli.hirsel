@@ -1,0 +1,32 @@
+//! Check captured command output without launching a process.
+
+pub fn exit(output: std.exec.Output, expected: u8) {
+    match output.termination {
+        Exited(code) => {
+            if code != expected {
+                fail("expected exit \(expected), got exit \(code)")
+            }
+        },
+        Signalled(signal) => fail("expected exit \(expected), got signal \(signal)"),
+    }
+}
+
+fn stream(name: String, capture: std.exec.Capture, expected: String) {
+    if capture.truncated {
+        fail("\(name) truncated after \(list.len(capture.data)) bytes")
+    }
+    let Some(actual) = string.view_utf8(capture.data) else {
+        fail("\(name) is not UTF-8\n\(diff.hex(string.as_bytes(expected), capture.data))")
+    }
+    if actual != expected {
+        fail("\(name) (- expected, + actual)\n\(diff.text(expected, actual))")
+    }
+}
+
+pub fn stdout(output: std.exec.Output, expected: String) {
+    stream("stdout", output.stdout, expected)
+}
+
+pub fn stderr(output: std.exec.Output, expected: String) {
+    stream("stderr", output.stderr, expected)
+}

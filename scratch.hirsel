@@ -1,0 +1,71 @@
+//! Temporary directories rooted at an explicit capability.
+
+resource type Temp {
+    parent: Dir,
+    name: String,
+    armed: bool,
+} drop(t) {
+    if t.armed {
+        if let Error(_) = std.dir.remove_all(t.parent, t.name) {
+            fail("could not remove scratch directory")
+        }
+    }
+}
+
+/// Reserve cleanup before creating anything. A raised assertion also drops the guard.
+pub fn with_dir[T](
+    parent: Dir,
+    body: scoped[view] fn(Dir) -> Result[T, String] waits,
+) -> Result[T, String] waits {
+    let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES + 5)
+    string.push(mut name, "test-")
+    let mut guard = Temp(parent, name: take name, armed: false)
+        ?=> |_| string.from("could not reserve scratch cleanup")
+    let dir = std.dir.create_temp(parent, mut guard.name)
+        ?=> |e| "create scratch directory: \(std.show.text(e))"
+    guard.armed = true
+    body(dir)
+}
+
+pub type File {
+    path: String,
+    data: Bytes,
+}
+
+/// Validate every path before creating parents or writing any files.
+pub fn write_tree(dir: Dir, files: List[File]) -> Result[(), String] waits {
+    for f in files {
+        if !std.path.is_valid(f.path) {
+            return Error("invalid fixture path: \(f.path)")
+        }
+    }
+    for f in files {
+        let mut at = dir
+        let mut start = 0u64
+        while let Some(end) = string.find(f.path, start, "/") {
+            let part = string.slice(f.path, start, end)
+            match std.dir.create_dir(at, part) {
+                Ok(()) => {},
+                Error(Exists) => {},
+                Error(e) => return Error("create parent of \(f.path): \(std.show.text(e))"),
+            }
+            at = std.dir.narrow(at, part) ?=> |e| "open parent of \(f.path): \(std.show.text(e))"
+            start = end + 1
+        }
+        std.file.write(at, std.path.name(f.path), f.data)
+            ?=> |e| "write \(f.path): \(std.show.text(e))"
+    }
+    Ok(())
+}
+
+pub fn read_text(dir: Dir, path: String) -> Result[String, String] waits {
+    if !std.path.is_valid(path) {
+        return Error("invalid fixture path: \(path)")
+    }
+    let mut text = string.new()
+    match std.file.read_string(dir, mut text, path) {
+        Ok(()) => Ok(take text),
+        Error(NotUtf8) => Error("read \(path): invalid UTF-8"),
+        Error(Io(e)) => Error("read \(path): \(std.show.text(e))"),
+    }
+}

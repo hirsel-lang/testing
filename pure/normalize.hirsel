@@ -1,0 +1,181 @@
+//! Opt-in transformations of captured text. No environment or clock reads.
+
+pub fn lf(text: String) -> String {
+    let mut out = string.new()
+    string.push_replaced(mut out, text, "\r\n", "\n")
+    take out
+}
+
+fn scrub(text: String, replacement: String, end_of: fn(String, u64) -> u64) -> String {
+    let mut out = string.new()
+    let mut start = 0u64
+    let mut i = 0u64
+    while i < string.byte_len(text) {
+        let end = end_of(text, i)
+        if end == i {
+            i += 1
+            continue
+        }
+        string.push(mut out, string.slice(text, start, i))
+        string.push(mut out, replacement)
+        start = end
+        i = end
+    }
+    string.push(mut out, string.slice(text, start, string.byte_len(text)))
+    take out
+}
+
+fn escape_end(text: String, i: u64) -> u64 {
+    let b = string.as_bytes(text)
+    let n = list.len(b)
+    if b[i] != 27 || i + 1 == n {
+        return i
+    }
+    let kind = b[i + 1]
+    let mut j = i + 2
+    if kind == b']' || kind == b'P' || kind == b'X' || kind == b'^' || kind == b'_' {
+        while j < n {
+            if kind == b']' && b[j] == 7 {
+                return j + 1
+            }
+            if b[j] == 27 {
+                if j + 1 < n && b[j + 1] == b'\\' {
+                    return j + 2
+                }
+                return i
+            }
+            j += 1
+        }
+        return i
+    }
+    if kind == b'[' {
+        while j < n && b[j] >= 0x30 && b[j] <= 0x3f {
+            j += 1
+        }
+    } else {
+        j = i + 1
+    }
+    while j < n && b[j] >= 0x20 && b[j] <= 0x2f {
+        j += 1
+    }
+    let first = if kind == b'[' {
+        0x40u8
+    } else {
+        0x30u8
+    }
+    if j < n && b[j] >= first && b[j] <= 0x7e {
+        j + 1
+    } else {
+        i
+    }
+}
+
+/// Strip complete ESC sequences, including CSI colors and OSC hyperlinks.
+pub fn strip_ansi(text: String) -> String {
+    scrub(text, "", escape_end)
+}
+
+fn word(c: u8) -> bool {
+    int.is_ascii_digit(c) || int.is_ascii_alpha(c) || c == b'_'
+}
+
+fn uuid_end(text: String, i: u64) -> u64 {
+    let b = string.as_bytes(text)
+    if list.len(b) - i < 36 || (i > 0 && word(b[i - 1])) {
+        return i
+    }
+    for k in 0u64 .. 36 {
+        let c = b[i + k]
+        if k == 8 || k == 13 || k == 18 || k == 23 {
+            if c != b'-' {
+                return i
+            }
+        } else if std.hex.digit(c) > 15 {
+            return i
+        }
+    }
+    if i + 36 < list.len(b) && word(b[i + 36]) {
+        i
+    } else {
+        i + 36
+    }
+}
+
+pub fn redact_uuids(text: String) -> String {
+    scrub(text, "<UUID>", uuid_end)
+}
+
+fn timestamp_end(text: String, i: u64) -> u64 {
+    let b = string.as_bytes(text)
+    let n = list.len(b)
+    if n - i < 20 || !int.is_ascii_digit(b[i]) || (i > 0 && word(b[i - 1])) {
+        return i
+    }
+    let mut j = i + 19
+    if b[j] == b'.' {
+        j += 1
+        while j < n && int.is_ascii_digit(b[j]) {
+            j += 1
+        }
+    }
+    if j == n {
+        return i
+    }
+    if b[j] == b'+' || b[j] == b'-' {
+        j += 6
+    } else if b[j] == b'Z' || b[j] == b'z' {
+        j += 1
+    } else {
+        return i
+    }
+    if j > n || !string.is_boundary(text, j) || (j < n && word(b[j])) {
+        return i
+    }
+    match std.time.parse_rfc3339(string.slice(text, i, j)) {
+        Ok(_) => j,
+        Error(_) => i,
+    }
+}
+
+pub fn redact_timestamps(text: String) -> String {
+    scrub(text, "<TIMESTAMP>", timestamp_end)
+}
+
+/// Replace a caller-supplied path, preserving its separator and descendant names.
+pub fn redact_temp_dir(text: String, dir: String) -> String {
+    let b = string.as_bytes(text)
+    let mut size = string.byte_len(dir)
+    while size > 0 && separator(string.as_bytes(dir)[size - 1]) {
+        size -= 1
+    }
+    if size == 0 {
+        return string.from(text)
+    }
+    let prefix = string.slice(dir, 0, size)
+    let mut out = string.new()
+    let mut start = 0u64
+    let mut cursor = 0u64
+    while let Some(at) = string.find(text, cursor, prefix) {
+        let end = at + size
+        cursor = end
+        if at > 0 && path_char(b[at - 1]) {
+            continue
+        }
+        if end < list.len(b) && !separator(b[end]) && path_char(b[end]) {
+            continue
+        }
+        string.push(mut out, string.slice(text, start, at))
+        string.push(mut out, "<TMP>")
+        start = end
+    }
+    string.push(mut out, string.slice(text, start, list.len(b)))
+    take out
+}
+
+fn separator(c: u8) -> bool {
+    c == b'/' || c == b'\\'
+}
+
+fn path_char(c: u8) -> bool {
+    word(c) || separator(c) || c == b'.' || c == b'-' || c >= 128
+}

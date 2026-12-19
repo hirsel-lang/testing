@@ -1,15 +1,126 @@
 # hirsel.ai/testing
 
-Table tests, float comparison, golden files and long-value diffs for Hirsel tests. The
-package is `hirsel.ai/testing@0`: pure Hirsel, `authority: []`, and it depends on `std@1`
-only. It has no assertion functions: write `assert(got == want)`.
+Use `hirsel.ai/testing/pure@0` for assertions, table tests, diffs, vectors and
+normalization with **`authority: []`**. The full `hirsel.ai/testing@0` includes the
+same modules plus scratch directories, golden files and the accept program.
+Both depend only on toolchain `std@1`.
+
+Hirsel checks every export when binding a package. Choose one of these commands,
+substituting the reviewed Git commit for `REV`.
+
+```sh
+hirsel add github:hirsel-lang/testing/pure@REV --as testing
+hirsel add github:hirsel-lang/testing@REV --allow Dir,Stdout,Stderr,Args
+```
+
+The full package's ceiling covers the existing golden and accept APIs. It gives
+a test no runtime grants. Only pass the capabilities a helper needs.
 
 | Module | Use |
 |---|---|
-| `testing` | `each` runs a table and reports every failing row; `approx` compares floats |
-| `testing.golden` | `text` and `value` compare a value with a reviewed `NAME.golden` file |
-| `testing.diff` | `text` (a unified line diff) and `hex` (a windowed hex diff) for long values |
-| `accept` | The program that writes pending golden files from a `hirsel test --json` report |
+| `testing.assert` | Compare values, extract successful results and inspect failures |
+| `testing.cli` | Check the exit status and streams of a captured command |
+| `testing.vectors` | Decode hex records or generate deterministic bytes |
+| `testing.normalize` | Clean captured text before comparing or snapshotting it |
+| `testing` (full) or `testing.testing` (pure) | Run table tests with `each` and compare floats with `approx` |
+| `testing.diff` | Produce unified line and windowed hex diffs |
+| `testing.scratch` (full) | Run a fixture in a fresh directory under an explicit `Dir` |
+| `testing.golden` (full) | Compare text or a typed value with a reviewed `NAME.golden` file |
+| `accept` (full) | Write pending golden files from a `hirsel test --json` report |
+
+## Assertions and CLI captures
+
+Pass the actual value first. Mismatches raise `Fail(message)`, so assertions
+work inside `@test` and `each`. Successful checks return unit unless they
+extract a payload.
+
+```hirsel
+@test
+fn line_endings() {
+    let rows = testing.assert.ok(testing.vectors.pairs("in=410d0a\nout=410a"))
+    testing.assert.len(rows, 1)
+    let Some(text) = string.view_utf8(rows[0].input) else { fail("expected UTF-8") }
+    testing.assert.eq_bytes(string.as_bytes(testing.normalize.lf(text)), rows[0].output)
+}
+```
+
+- `eq` and `ne` compare `key + codec` values and render diagnostics with
+  `std.show`. `eq_str` shows a line diff. `eq_bytes` shows the length change
+  (actual minus expected), first differing offset and a marked hex window.
+  In both diffs, `-` is expected and `+` is actual.
+- `ok`, `err` and `some` consume a result or option and return the matching
+  payload. `none` checks for absence. The unexpected payload must support
+  `codec` for rendering. `err_contains(result, part)` checks a string error.
+- `contains`, `starts_with` and `ends_with` check literal strings.
+  `len(list, expected)` counts list elements, including bytes in `Bytes`.
+- `approx_f64(actual, expected, epsilon, max_ulps)` accepts exact equality
+  or finite values within either absolute epsilon or the specified number
+  of representable steps. Signed zeros share a step. NaNs always fail.
+- `cli.exit(output, code)`, `cli.stdout(output, text)` and
+  `cli.stderr(output, text)` inspect a `std.exec.Output` without spawning
+  anything. A signal fails the exit check. Stream checks reject truncation
+  and invalid UTF-8 and compare all text, including trailing newlines.
+
+## Hex fixtures and byte streams
+
+`vectors.parse(text)` returns `Result[List[Record], String]`. Each record
+has a 1-based starting `line` and a `fields` map of case-sensitive names to
+bytes. `vectors.pairs(text)` extracts `input` and `output` from `in` and
+`out` in record order. Extra fields must also be hex.
+
+```text
+# An empty input
+in =
+out = 00
+
+in = 41 42 43
+out = abCD  # mixed case
+```
+
+Blank lines separate records. Comments run from `#` through the end of the
+line. Keys use ASCII letters, digits, dots, underscores and hyphens.
+Malformed fields, duplicate keys and missing pair members return an error
+with the line number. `vectors.hex(text)` accepts spaces and tabs between
+bytes and reports zero-based byte offsets into the hex text.
+
+`fill_pattern(pattern, size)` repeats the pattern to the requested length.
+An empty pattern requires size zero. `lcg_bytes(seed, size)` emits the high
+byte after each step of `state = 1664525 * state + 1013904223` modulo 2³².
+Use it for repeatable test data only.
+
+## Normalization
+
+Compose only the transformations your fixture needs. `normalize.lf` replaces
+CRLF with LF and preserves lone CR. `strip_ansi` removes complete ESC sequences,
+including colors and OSC hyperlinks. `redact_timestamps` replaces valid RFC 3339
+timestamps with `<TIMESTAMP>`. `redact_uuids` replaces canonical hyphenated UUIDs
+with `<UUID>`. `redact_temp_dir(text, path)` replaces the supplied directory
+with `<TMP>`, preserving descendant names and leaving similarly named siblings
+alone. Golden comparisons stay byte-exact.
+
+## Scratch directories
+
+```hirsel
+@test
+fn fixture(parent: Dir) -> Result[(), String] waits {
+    testing.scratch.with_dir(parent, fn(dir: Dir) -> Result[(), String] waits {
+        testing.scratch.write_tree(dir, [
+            testing.scratch.File(path: "data/input", data: b"one\n"),
+        ])?
+        testing.assert.eq_str(testing.scratch.read_text(dir, "data/input")?, "one\n")
+        Ok(())
+    })
+}
+```
+
+Grant the test `Dir(".")` for its private working directory. `with_dir` passes
+a fresh child directory to the callback, returns its `Result[T, String]` and
+removes the tree on success, returned errors and raised assertions. A cleanup
+failure raises `Fail`. The host can leave a directory behind if creation is
+cancelled before it delivers the generated name. `write_tree` checks all
+relative paths before writing, creates parent directories and writes in order.
+An I/O error can leave earlier files in place until scope exit. `read_text`
+rejects invalid UTF-8.
 
 ## Tables: `each`
 
@@ -167,8 +278,9 @@ bytes differ at offset 18 (0x12); left has 40 bytes, right has 41
 
 ## Laws
 
-`hirsel test . --locked` runs the laws in `laws.hirsel`, `diff_laws.hirsel` and
-`accept_laws.hirsel`; the last writes `accept`'s files in each test's private directory.
+`hirsel test . --locked --rerun` runs all package laws, including the filesystem
+checks in private test directories. `hirsel test pure --locked --rerun` exercises
+the shared helpers with an empty grant list.
 `tools/golden-laws.sh HIRSEL` runs the laws that read golden files (`golden_laws.hirsel`)
 and the `accept` law, end to end, each in a fixture package with an absolute read-only
 grant: today a test grant cannot name a directory of its own package by a relative path.

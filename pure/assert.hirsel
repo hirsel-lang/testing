@@ -1,0 +1,130 @@
+//! Assertions raise Fail on mismatches and put the expected value first in diagnostics.
+
+pub fn eq[T: key + codec](actual: T, expected: T) {
+    if actual != expected {
+        fail("eq\nexpected: \(std.show.text(expected))\n  actual: \(std.show.text(actual))")
+    }
+}
+
+pub fn ne[T: key + codec](actual: T, unexpected: T) {
+    if actual == unexpected {
+        fail("ne\nexpected distinct values, both were \(std.show.text(actual))")
+    }
+}
+
+pub fn eq_str(actual: String, expected: String) {
+    if actual != expected {
+        fail("eq_str (- expected, + actual)\n\(diff.text(expected, actual))")
+    }
+}
+
+pub fn eq_bytes(actual: Bytes, expected: Bytes) {
+    if actual != expected {
+        let n = list.len(actual)
+        let m = list.len(expected)
+        let delta = if n >= m {
+            "+\(n - m)"
+        } else {
+            "-\(m - n)"
+        }
+        fail(
+            "eq_bytes (- expected, + actual, length delta \(delta))\n\(diff.hex(expected, actual))",
+        )
+    }
+}
+
+pub fn ok[T, E: codec](take value: Result[T, E]) -> T {
+    match take value {
+        Ok(take x) => take x,
+        Error(e) => fail("expected Ok, got Error(\(std.show.text(e)))"),
+    }
+}
+
+pub fn err[T: codec, E](take value: Result[T, E]) -> E {
+    match take value {
+        Error(take e) => take e,
+        Ok(x) => fail("expected Error, got Ok(\(std.show.text(x)))"),
+    }
+}
+
+pub fn err_contains[T: codec](value: Result[T, String], part: String) {
+    match value {
+        Ok(
+            x,
+        ) => fail("expected Error containing \(std.show.text(part)), got Ok(\(std.show.text(x)))"),
+        Error(e) => {
+            if !string.contains(e, part) {
+                fail(
+                    "expected Error containing \(std.show.text(part)), got Error(\(std.show.text(e)))",
+                )
+            }
+        },
+    }
+}
+
+pub fn some[T](take value: Option[T]) -> T {
+    match take value {
+        Some(take x) => take x,
+        None => fail("expected Some, got None"),
+    }
+}
+
+pub fn none[T: codec](value: Option[T]) {
+    if let Some(x) = value {
+        fail("expected None, got Some(\(std.show.text(x)))")
+    }
+}
+
+pub fn contains(actual: String, part: String) {
+    if !string.contains(actual, part) {
+        fail("expected substring: \(std.show.text(part))\n  actual: \(std.show.text(actual))")
+    }
+}
+
+pub fn starts_with(actual: String, prefix: String) {
+    if !string.starts_with(actual, prefix) {
+        fail("expected prefix: \(std.show.text(prefix))\n  actual: \(std.show.text(actual))")
+    }
+}
+
+pub fn ends_with(actual: String, suffix: String) {
+    if !string.ends_with(actual, suffix) {
+        fail("expected suffix: \(std.show.text(suffix))\n  actual: \(std.show.text(actual))")
+    }
+}
+
+pub fn len[T](xs: List[T], expected: u64) {
+    if list.len(xs) != expected {
+        fail("expected length: \(expected)\n  actual: \(list.len(xs))")
+    }
+}
+
+fn rank(x: f64) -> u64 {
+    let sign = 0x8000000000000000u64
+    let bits = float.to_bits64(x)
+    if bits < sign {
+        sign + bits
+    } else {
+        sign - (bits - sign)
+    }
+}
+
+/// Accept exact equality or finite values within either absolute epsilon or max_ulps.
+pub fn approx_f64(actual: f64, expected: f64, epsilon: f64, max_ulps: u64) {
+    if testing.approx(actual, expected, 0.0, epsilon) {
+        return
+    }
+    let a = rank(actual)
+    let b = rank(expected)
+    let distance = if a > b {
+        a - b
+    } else {
+        b - a
+    }
+    if float.is_finite(actual) && float.is_finite(expected) && distance <= max_ulps {
+        return
+    }
+    fail(
+        "approx_f64 (epsilon \(epsilon), max ULPs \(max_ulps))\nexpected: \(expected)\n  actual: \(actual)",
+    )
+}

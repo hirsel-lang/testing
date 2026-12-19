@@ -1,0 +1,45 @@
+@test
+fn line_endings_and_terminal_sequences() {
+    assert.eq_str(normalize.lf("a\r\n\r\nb\rc"), "a\n\nb\rc")
+    assert.eq_str(normalize.lf("unchanged\n"), "unchanged\n")
+    let colored = "é\u{1b}[1;31m红\u{1b}[0m\n\u{1b}[?25h✓"
+    assert.eq_str(normalize.strip_ansi(colored), "é红\n✓")
+    let link = "\u{1b}]8;;https://example.org\u{7}link\u{1b}]8;;\u{1b}\\"
+    assert.eq_str(normalize.strip_ansi(link), "link")
+    let incomplete = "x\u{1b}[31"
+    assert.eq_str(normalize.strip_ansi(incomplete), incomplete)
+    assert.eq_str(normalize.strip_ansi("a\u{1b}"), "a\u{1b}")
+}
+
+@test
+fn redact_valid_tokens_only() {
+    let ids = "é(01234567-89AB-CDEF-0123-456789abcdef) 00000000-0000-0000-0000-000000000000"
+    assert.eq_str(normalize.redact_uuids(ids), "é(<UUID>) <UUID>")
+    let invalid = "01234567-89AB-CDEF-0123-456789abcdeg 001234567-89AB-CDEF-0123-456789abcdef"
+    assert.eq_str(normalize.redact_uuids(invalid), invalid)
+    let dates = "[2024-02-29T01:02:03.123Z] 2025-01-02t03:04:05-07:30 2000-01-01T00:00:00z"
+    assert.eq_str(normalize.redact_timestamps(dates), "[<TIMESTAMP>] <TIMESTAMP> <TIMESTAMP>")
+    let bad = "2023-02-29T00:00:00Z 2024-01-01T00:00:00+25:00 2024-01-01T00:00:00+0🌍"
+    assert.eq_str(normalize.redact_timestamps(bad), bad)
+    assert.eq_str(
+        normalize.redact_temp_dir("/tmp/t/a /tmp/t2 /x/tmp/t /tmp/t", "/tmp/t/"),
+        "<TMP>/a /tmp/t2 /x/tmp/t <TMP>",
+    )
+    assert.eq_str(normalize.redact_temp_dir("C:\\tmp\\a\\file", "C:\\tmp\\a"), "<TMP>\\file")
+    assert.eq_str(normalize.redact_temp_dir("/a", ""), "/a")
+}
+
+fn clean(text: String) -> String {
+    let plain = normalize.lf(normalize.strip_ansi(text))
+    let fixed = normalize.redact_timestamps(normalize.redact_uuids(plain))
+    normalize.redact_temp_dir(fixed, "/work/abc")
+}
+
+@test
+fn snapshot_is_stable() {
+    let text =
+        "\u{1b}[32m2024-01-01T00:00:00Z\u{1b}[0m /work/abc/é\r\n01234567-89ab-cdef-0123-456789abcdef"
+    let got = clean(text)
+    assert.eq_str(got, "<TIMESTAMP> <TMP>/é\n<UUID>")
+    assert.eq_str(clean(got), got)
+}

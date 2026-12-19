@@ -1,0 +1,43 @@
+@test
+fn records_and_pairs_preserve_order_and_empty_values() {
+    let source =
+        "\r\n # one\r\n in = aB CD\t00 # bytes\r\n # keep going\r\nout =\r\nkey-2 = fF\r\n \t\r\n\nout=01\nin=42"
+    let records = assert.ok(vectors.parse(source))
+    assert.len(records, 2)
+    assert.eq(records[0].line, 3u64)
+    assert.eq(records[1].line, 9u64)
+    let Some(key) = map.get(records[0].fields, "key-2") else {
+        fail("missing key")
+    }
+    assert.eq_bytes(key, b"\xff")
+    let pairs = assert.ok(vectors.pairs(source))
+    assert.len(pairs, 2)
+    assert.eq_bytes(pairs[0].input, b"\xab\xcd\0")
+    assert.eq_bytes(pairs[0].output, b"")
+    assert.eq_bytes(pairs[1].input, b"B")
+    assert.eq_bytes(pairs[1].output, b"\x01")
+    assert.len(assert.ok(vectors.parse("# only\n  \n")), 0)
+}
+
+@test
+fn invalid_fixtures_report_the_source_line() {
+    assert.eq_str(assert.err(vectors.parse("a=00\n a = 01")), "line 2: duplicate key 'a'")
+    assert.eq_str(assert.err(vectors.parse("a=00\n\n = 01")), "line 3: invalid key")
+    assert.eq_str(assert.err(vectors.parse("bad name=12")), "line 1: invalid key")
+    assert.eq_str(assert.err(vectors.parse("# head\nbad")), "line 2: expected key = hex")
+    assert.eq_str(assert.err(vectors.parse("a=00\nb=0z")), "line 2, b: invalid hex digit at byte 1")
+    assert.eq_str(assert.err(vectors.parse("x=00 a")), "line 1, x: unpaired hex digit at byte 3")
+    assert.eq_str(assert.err(vectors.hex("0 1")), "invalid hex digit at byte 1")
+    assert.eq_str(assert.err(vectors.hex("é")), "invalid hex digit at byte 0")
+    assert.eq_str(assert.err(vectors.pairs("in=00\nout=11\n\nout=ff")), "line 4: missing 'in'")
+    assert.eq_str(assert.err(vectors.pairs("\nin=")), "line 2: missing 'out'")
+}
+
+@test
+fn deterministic_bytes() {
+    assert.eq_bytes(vectors.fill_pattern(b"abc", 8), b"abcabcab")
+    assert.eq_bytes(vectors.fill_pattern(b"", 0), b"")
+    assert.eq_bytes(vectors.lcg_bytes(1, 0), b"")
+    assert.eq_bytes(vectors.lcg_bytes(0, 10), b"\x3c\x47\xd1\xaa\x62\x9f\x57\xa3\x81\x94")
+    assert.eq_bytes(vectors.lcg_bytes(0xffffffff, 10), b"\x3c\x30\x22\xa1\xb7\xdf\xe9\xb9\xff\x86")
+}

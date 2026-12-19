@@ -1,0 +1,137 @@
+//! Text fixtures and deterministic byte streams for tests.
+
+pub type Record: codec {
+    line: u64,
+    fields: Map[String, Bytes],
+}
+
+pub type Pair: codec {
+    input: Bytes,
+    output: Bytes,
+}
+
+/// Decode pairs of hex digits, allowing spaces and tabs between bytes.
+pub fn hex(text: String) -> Result[Bytes, String] {
+    let b = string.as_bytes(text)
+    let mut out: Bytes = list.new()
+    let mut i = 0u64
+    while i < list.len(b) {
+        if b[i] == b' ' || b[i] == b'\t' {
+            i += 1
+            continue
+        }
+        let hi = std.hex.digit(b[i])
+        if hi > 15 {
+            return Error("invalid hex digit at byte \(i)")
+        }
+        if i + 1 == list.len(b) {
+            return Error("unpaired hex digit at byte \(i)")
+        }
+        let lo = std.hex.digit(b[i + 1])
+        if lo > 15 {
+            return Error("invalid hex digit at byte \(i + 1)")
+        }
+        list.push(mut out, (hi << 4) | lo)
+        i += 2
+    }
+    Ok(take out)
+}
+
+fn valid_key(key: String) -> bool {
+    if key == "" {
+        return false
+    }
+    for c in string.as_bytes(key) {
+        if !int.is_ascii_alpha(c) && !int.is_ascii_digit(c) && c != b'_' && c != b'-' && c != b'.' {
+            return false
+        }
+    }
+    true
+}
+
+/// Blank lines separate records. Comments never terminate a record.
+pub fn parse(text: String) -> Result[List[Record], String] {
+    let mut records: List[Record] = list.new()
+    let mut fields: Map[String, Bytes] = map.new()
+    let mut first = 0u64
+    let mut line = 0u64
+    let mut at = 0u64
+    while let Some((raw, next)) = string.next_line(text, at) {
+        at = next
+        line += 1
+        let row = string.trim_ascii(raw)
+        if row == "" {
+            if !map.is_empty(fields) {
+                list.push(mut records, Record(line: first, fields: replace(mut fields, map.new())))
+            }
+            continue
+        }
+        if string.starts_with(row, "#") {
+            continue
+        }
+        let Some((name, value)) = string.split_once(row, "=") else {
+            return Error("line \(line): expected key = hex")
+        }
+        let key = string.trim_ascii(name)
+        if !valid_key(key) {
+            return Error("line \(line): invalid key")
+        }
+        if let Some(_) = map.get(fields, key) {
+            return Error("line \(line): duplicate key '\(key)'")
+        }
+        if map.is_empty(fields) {
+            first = line
+        }
+        let digits = match string.split_once(value, "#") {
+            Some((head, _)) => head,
+            None => view value,
+        }
+        let data = hex(string.trim_ascii(digits)) ?=> |reason| "line \(line), \(key): \(reason)"
+        map.insert(mut fields, string.from(key), take data)
+    }
+    if !map.is_empty(fields) {
+        list.push(mut records, Record(line: first, fields: take fields))
+    }
+    Ok(take records)
+}
+
+/// Extract the in and out fields in record order, accepting additional hex fields.
+pub fn pairs(text: String) -> Result[List[Pair], String] {
+    let records = parse(text)?
+    let mut out: List[Pair] = list.new()
+    for take record in take records {
+        let Record(line, fields: take values) = take record
+        let mut fields = take values
+        let Some(take input) = map.remove(mut fields, "in") else {
+            return Error("line \(line): missing 'in'")
+        }
+        let Some(take output) = map.remove(mut fields, "out") else {
+            return Error("line \(line): missing 'out'")
+        }
+        list.push(mut out, Pair(input: take input, output: take output))
+    }
+    Ok(take out)
+}
+
+/// Repeat pattern to exactly size bytes. An empty pattern can only fill zero bytes.
+pub fn fill_pattern(pattern: Bytes, size: u64) -> Bytes {
+    if size != 0 && list.len(pattern) == 0 {
+        fail("fill_pattern: empty pattern")
+    }
+    let mut out: Bytes = list.with_capacity(size)
+    for i in 0u64 .. size {
+        list.push(mut out, pattern[i % list.len(pattern)])
+    }
+    take out
+}
+
+/// Emit the high byte after each 32-bit LCG step. For reproducible fixtures only.
+pub fn lcg_bytes(seed: u32, size: u64) -> Bytes {
+    let mut state = seed
+    let mut out: Bytes = list.with_capacity(size)
+    for _ in 0u64 .. size {
+        state = int.wrapping_add(int.wrapping_mul(state, 1664525), 1013904223)
+        list.push(mut out, int.truncate(state >> 24))
+    }
+    take out
+}
