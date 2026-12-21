@@ -135,7 +135,6 @@ fn required(name: String) -> List[String] {
             "fields/payload_type",
             "fields/plan",
             "generator/generate",
-            "layout/canonical",
             "names/camel",
             "names/escaped",
             "names/join",
@@ -241,7 +240,13 @@ fn packages(profile: String) -> List[String] {
         "statement" => ["hirsel.ai/statement@1"],
         "datastar" => ["hirsel.ai/datastar@3"],
         "smtp" => ["hirsel.ai/smtp@2", "hirsel.ai/mime@1"],
-        "proto" => ["hirsel.ai/proto@1", "hirsel.ai/protoc_gen@1", "hirsel.ai/bitpack@1"],
+        "proto" => [
+            "hirsel.ai/proto@1",
+            "hirsel.ai/protoc_gen@1",
+            "hirsel.ai/bitpack@1",
+            "hirsel.ai/format@1",
+            "hirsel.ai/source@1",
+        ],
         "formats" => [
             "hirsel.ai/bitpack@1",
             "hirsel.ai/cbor@1",
@@ -320,7 +325,10 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
         return Error("wrong packed root for \(name)")
     }
     let bound = ceiling(name)
-    let conditional = name == "verify" || name == "collections" || name == "schema_codegen"
+    let conditional = name == "verify"
+        || name == "collections"
+        || name == "schema_codegen"
+        || name == "source"
     let flexible = name == "parquet"
     let matched = match p.verdict {
         Pure => (bound == 0 && !conditional) || flexible,
@@ -415,6 +423,7 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
             "collections" => row.name == "lru/with_get_mut" && a == CALLBACK && b == 0,
             "verify" => (a | b) == CALLBACK,
             "schema_codegen" => a == CALLBACK && b == 0,
+            "source" => row.name == "lex/excerpt" && a == CALLBACK && b == 0,
             "grpc" => !string.starts_with(row.name, "wire/"),
             "h2" => !pure_module(row.name),
             "proto" | "bitpack" | "unicode" => false,
