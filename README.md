@@ -192,7 +192,7 @@ On `Differs` and `Missing`, `text` first writes `got` to `out` as a pending bloc
 `accept` reads. `text` never writes to `dir`. Grant the test a read-only directory, so it
 cannot:
 
-```hcfg
+```hdata
 tests: Some(Tests(sources: [..], grants: [ReadOnlyDir("/abs/path/to/golden"), Stdout], ..)),
 ```
 
