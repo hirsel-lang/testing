@@ -9,42 +9,32 @@ permissions:
 jobs:
   publish:
     runs-on: ubuntu-24.04
+    environment: release
     steps:
       - name: Require main
-        run: |
-          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
-            echo "Publishing requires refs/heads/main." >&2
-            exit 1
-          fi
-      - uses: actions/checkout@v4
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-github@main
-      - name: Configure the preview registry
-        run: |
-          XDG_CONFIG_HOME="$RUNNER_TEMP/xdg-config"
-          mkdir -p "$XDG_CONFIG_HOME/hirsel"
-          cat > "$XDG_CONFIG_HOME/hirsel/config.hcfg" <<'HCFG'
-          user_v1.Config(
-              contexts: [],
-              routes: [
-                  Route(
-                      prefix: HostPrefix("hirsel.ai"),
-                      url: "https://pkg.hirsel.ai",
-                      release_key: "pkg.hirsel.ai/log+ee71224e+AQK3oOLh5Of7WBgCTTtOqAmo3l9ze3UvDU93B+IMUNLm",
-                      status_key: "pkg.hirsel.ai/status+a062169c+AQXYpltyNmd9BNMXU0j8/ZBVYdDsh9mL5FRNcfV+3L0d",
-                      legal_key: "rwdIgW0t0iNMEmbGMP1ITHVmJQVikWfmpSF89kgMimA=",
-                      quorum: Preview,
-                  ),
-              ],
-          )
-          HCFG
-          printf 'XDG_CONFIG_HOME=%s\n' "$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@27f46e447df4de5ff3bb2d15158bbc16a187ea60
+      - working-directory: tools/reference
+        run: hirsel build . --frozen --grant LaunchDir=fixtures -o reference
+      - run: tools/reference/reference --hirsel-dir=fixtures "$GITHUB_WORKSPACE/fixtures" -- "$GITHUB_WORKSPACE/fixtures/golden"
       - name: Run the package tests
-        run: hirsel test . --locked --rerun --test-timeout 300 -j 2
+        run: hirsel test . --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --grant 'Exec=fixtures/reference.hdata oracle'
+      - id: oidc
+        uses: hirsel-lang/.github/.github/actions/oidc-token-command@27f46e447df4de5ff3bb2d15158bbc16a187ea60
+        with:
+          environment: release
       - name: Publish the release
-        run: |
-          hirsel registry publish \
-            --oidc-subject subject.json \
-            --oidc-token-command ./oidc-token.sh \
-            --source-commit "$GITHUB_SHA"
+        env:
+          SUBJECT: ${{ steps.oidc.outputs.subject }}
+          CONTEXT: ${{ steps.oidc.outputs.context }}
+          TOKEN_COMMAND: ${{ steps.oidc.outputs.token-command }}
+          SOURCE_COMMIT: ${{ steps.oidc.outputs.source-commit }}
+        run: >-
+          hirsel publish .
+          --oidc-subject "$SUBJECT"
+          --oidc-context "$CONTEXT"
+          --oidc-token-command "$TOKEN_COMMAND"
+          --source-commit "$SOURCE_COMMIT"
