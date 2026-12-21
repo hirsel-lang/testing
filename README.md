@@ -285,10 +285,11 @@ only to temporary directories. The six symlink layouts are checked in under
 fixtures/work/links. The pure package has an empty grant list.
 
 The reference job builds tools/reference to fill the absolute fixture directory
-in fixtures/reference.hdata.in. The reviewed policy permits only the pinned
-GNU printf with one literal argument, an empty environment and the goldens
-directory. A different image must fail before execution. The test checks denied
-arguments and profiles, exact stdout and agreement with same.golden.
+in fixtures/reference.hdata.in. Exec binds a fixed image path. Before running
+the law, CI checks the GNU printf image against the reviewed digest with
+`sha256sum --strict --check fixtures/reference.sha256`. The policy allows one
+literal argument, an empty environment and the goldens directory. The law
+checks denied arguments and profiles, exact stdout and agreement with same.golden.
 
 The approximation cases follow CPython 3.13.1 (067145177975eadd61a0c907d0d177f7b6a5a3de)
 Lib/test/test_math.py IsCloseTests. There are 58 expected comparisons. The two
