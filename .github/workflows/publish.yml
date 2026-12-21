@@ -16,14 +16,14 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@854e8e4ad0c50c3637567632d96903003c388132
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@605cb9eaa0bc31eec0e810d87d05810ca3bb9233
       - working-directory: tools/reference
         run: hirsel build . --frozen --grant LaunchDir=fixtures -o reference
       - run: tools/reference/reference --hirsel-dir=fixtures "$GITHUB_WORKSPACE/fixtures" -- "$GITHUB_WORKSPACE/fixtures/golden"
       - name: Run the package tests
         run: hirsel test . --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --grant 'Exec=fixtures/reference.hdata oracle'
       - id: oidc
-        uses: hirsel-lang/.github/.github/actions/oidc-token-command@854e8e4ad0c50c3637567632d96903003c388132
+        uses: hirsel-lang/.github/.github/actions/oidc-token-command@605cb9eaa0bc31eec0e810d87d05810ca3bb9233
         with:
           environment: release
       - name: Publish the release
