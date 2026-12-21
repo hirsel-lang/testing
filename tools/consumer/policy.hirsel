@@ -1,0 +1,473 @@
+const NET: u64 = 1
+
+const CLOCK: u64 = 2
+
+const TASKS: u64 = 4
+
+const SECRET: u64 = 8
+
+const DIR: u64 = 16
+
+const INPUT: u64 = 32
+
+const OUTPUT: u64 = 64
+
+const CALLBACK: u64 = 128
+
+const DRIVER: u64 = NET | CLOCK | TASKS
+
+const SERVER: u64 = DRIVER | SECRET
+
+const CLIENT: u64 = CLOCK | NET | SECRET
+
+fn mask(kinds: List[String]) -> u64 {
+    let mut m = 0u64
+    for k in kinds {
+        let bit: u64 = match k {
+            "Net" => NET,
+            "Clock" => CLOCK,
+            "Tasks" => TASKS,
+            "Secret" => SECRET,
+            "Dir" => DIR,
+            "Stdin" => INPUT,
+            "Stdout" => OUTPUT,
+            "function" => CALLBACK,
+            _ => 256,
+        }
+        m = m | bit
+    }
+    m
+}
+
+fn modules(name: String) -> List[String] {
+    match name {
+        "bigint" => ["bigint", "biguint"],
+        "template" => ["value", "escape", "template"],
+        "snapshot" => ["diff", "snapshot"],
+        "llm" => [
+            "llm",
+            "anthropic",
+            "openai_responses",
+            "openai_chat",
+            "gemini",
+            "wire",
+            "sap",
+            "live",
+            "policy",
+        ],
+        "grpc" => ["wire"],
+        "statement" => ["pae", "envelope", "attestation", "trust"],
+        _ => [],
+    }
+}
+
+fn required(name: String) -> List[String] {
+    match name {
+        "collections" => ["heap/from_list", "radix/prefix_scan", "dlist/remove"],
+        "proto" => [
+            "proto/check_range",
+            "proto/defaults",
+            "proto/descend",
+            "proto/length_size",
+            "proto/map_get",
+            "proto/put_length",
+            "proto/read_bytes",
+            "proto/read_string",
+            "proto/tag_size",
+            "proto/write_bytes",
+            "proto/write_string",
+            "proto/bool_len",
+            "proto/int32_len",
+            "proto/int64_len",
+            "proto/sint32_len",
+            "proto/sint64_len",
+            "proto/uint32_len",
+            "proto/uint64_len",
+            "proto/read_bool",
+            "proto/put_bool",
+            "proto/read_int32",
+            "proto/put_int32",
+            "proto/read_int64",
+            "proto/put_int64",
+            "proto/read_sint32",
+            "proto/put_sint32",
+            "proto/read_sint64",
+            "proto/put_sint64",
+            "proto/read_uint32",
+            "proto/put_uint32",
+            "proto/read_uint64",
+            "proto/put_uint64",
+            "proto/read_double",
+            "proto/put_double",
+            "proto/read_fixed32",
+            "proto/put_fixed32",
+            "proto/read_fixed64",
+            "proto/put_fixed64",
+            "proto/read_float",
+            "proto/put_float",
+            "proto/read_sfixed32",
+            "proto/put_sfixed32",
+            "proto/read_sfixed64",
+            "proto/put_sfixed64",
+            "wire/length_end",
+            "wire/put_fixed32",
+            "wire/put_fixed64",
+            "wire/put_tag",
+            "wire/put_varint",
+            "wire/read_fixed32",
+            "wire/read_fixed64",
+            "wire/read_tag",
+            "wire/read_varint",
+            "wire/skip",
+            "wire/unzigzag32",
+            "wire/unzigzag64",
+            "wire/varint_len",
+            "wire/zigzag32",
+            "wire/zigzag64",
+        ],
+        "protoc_gen" => [
+            "descriptor/read_request",
+            "fields/default_atom",
+            "fields/default_field",
+            "fields/field_type",
+            "fields/group_type",
+            "fields/packable",
+            "fields/payload_type",
+            "fields/plan",
+            "generator/generate",
+            "layout/canonical",
+            "names/camel",
+            "names/escaped",
+            "names/join",
+            "names/module_name",
+            "names/qualified",
+            "names/signed",
+            "names/snake",
+            "names/unsigned",
+            "names/valid",
+            "schema/build",
+            "schema/enumeration",
+            "schema/message",
+            "schema/recursive",
+            "schema/reserve_name",
+            "services/emit",
+            "wire_read/message",
+            "wire_write/message",
+            "main/main",
+        ],
+        "smtp" => [
+            "command/auth_login",
+            "command/auth_login_password",
+            "command/auth_login_user",
+            "command/auth_plain",
+            "command/data",
+            "command/ehlo",
+            "command/mail",
+            "command/quit",
+            "command/rcpt",
+            "command/reset",
+            "command/starttls",
+            "command/validate_mailbox",
+            "command/validate_user",
+            "message/stuff",
+            "reply/feed",
+            "reply/new",
+            "smtp/limits",
+            "live/quit",
+            "live/reset",
+            "live/send",
+            "live/open",
+            "message/date_now",
+        ],
+        "snapshot" => ["snapshot/accept", "snapshot/check", "snapshot/check_with_options"],
+        "grpc" => [
+            "grpc/channel",
+            "grpc/close",
+            "grpc/open",
+            "grpc/server_stream",
+            "grpc/unary",
+            "grpc/serve",
+            "grpc/serve_connection",
+        ],
+        "llm" => [
+            "live/complete",
+            "live/exchange",
+            "live/stream",
+            "live/stream_at",
+            "policy/complete",
+            "policy/stream",
+        ],
+        "h2" => [
+            "conn/cancel",
+            "conn/close",
+            "conn/connect",
+            "conn/connect_cleartext",
+            "conn/finish",
+            "conn/next",
+            "conn/open",
+            "conn/options",
+            "conn/respond",
+            "conn/serve",
+            "conn/serve_connection",
+            "conn/serve_connection_with_stop",
+            "conn/set_deadline",
+            "conn/set_priority",
+            "conn/share",
+            "conn/stream_deadline",
+            "conn/stream_id",
+            "conn/stream_priority",
+            "conn/write",
+        ],
+        _ => [],
+    }
+}
+
+fn packages(profile: String) -> List[String] {
+    match profile {
+        "bigint" => ["hirsel.ai/bigint@1"],
+        "template" => ["hirsel.ai/template@1"],
+        "snapshot" => ["hirsel.ai/snapshot@1"],
+        "llm" => ["hirsel.ai/llm@1"],
+        "grpc" => ["hirsel.ai/grpc@1"],
+        "h2" => ["hirsel.ai/h2@4"],
+        "collections" => ["hirsel.ai/collections@1"],
+        "verify" => ["hirsel.ai/verify@1"],
+        "graph" => ["hirsel.ai/graph@1"],
+        "crdt" => ["hirsel.ai/crdt@1"],
+        "unicode" => ["hirsel.ai/unicode@1"],
+        "decimal" => ["hirsel.ai/decimal@1"],
+        "parquet" => ["hirsel.ai/parquet@2"],
+        "statement" => ["hirsel.ai/statement@1"],
+        "datastar" => ["hirsel.ai/datastar@3"],
+        "smtp" => ["hirsel.ai/smtp@2", "hirsel.ai/mime@1"],
+        "proto" => ["hirsel.ai/proto@1", "hirsel.ai/protoc_gen@1", "hirsel.ai/bitpack@1"],
+        "formats" => [
+            "hirsel.ai/bitpack@1",
+            "hirsel.ai/cbor@1",
+            "hirsel.ai/dotenv@1",
+            "hirsel.ai/fasta@1",
+            "hirsel.ai/ids@1",
+            "hirsel.ai/ini@1",
+            "hirsel.ai/json_value@1",
+            "hirsel.ai/jsonl@1",
+            "hirsel.ai/plist@1",
+            "hirsel.ai/schema_codegen@1",
+            "hirsel.ai/xml@1",
+        ],
+        _ => [],
+    }
+}
+
+fn ceiling(name: String) -> u64 {
+    match name {
+        "grpc" | "h2" => SERVER,
+        "llm" | "smtp" => CLIENT,
+        "parquet" => TASKS,
+        "snapshot" => DIR,
+        "protoc_gen" => INPUT | OUTPUT,
+        _ => 0,
+    }
+}
+
+fn expected(name: String, export_name: String, listed: bool) -> u64 {
+    if name == "parquet" && string.ends_with(export_name, "_parallel") {
+        return TASKS
+    }
+    if !listed {
+        return 0
+    }
+    match name {
+        "grpc" => match export_name {
+            "grpc/channel" | "grpc/serve_connection" => DRIVER,
+            "grpc/serve" => SERVER,
+            "grpc/close" => TASKS,
+            _ => CLOCK,
+        },
+        "h2" => match export_name {
+            "conn/connect"
+                | "conn/connect_cleartext"
+                | "conn/serve_connection"
+                | "conn/serve_connection_with_stop" => DRIVER,
+            "conn/serve" => SERVER,
+            "conn/close" => TASKS,
+            _ => 0,
+        },
+        "smtp" => match export_name {
+            "live/open" => NET | SECRET,
+            "live/quit" | "live/reset" | "live/send" => NET,
+            "message/date_now" => CLOCK,
+            _ => 0,
+        },
+        "protoc_gen" if export_name == "main/main" => INPUT | OUTPUT,
+        "llm" => CLIENT,
+        "snapshot" => DIR,
+        _ => 0,
+    }
+}
+
+fn pure_module(export_name: String) -> bool {
+    for prefix in ["h2/", "engine/", "frame/", "hpack/", "absprio/"] {
+        if string.starts_with(export_name, prefix) {
+            return true
+        }
+    }
+    false
+}
+
+fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String] {
+    if digest != "" && digest != p.root {
+        return Error("wrong packed root for \(name)")
+    }
+    let bound = ceiling(name)
+    let conditional = name == "verify" || name == "collections"
+    let flexible = name == "parquet"
+    let matched = match p.verdict {
+        Pure => (bound == 0 && !conditional) || flexible,
+        Conditional => conditional || flexible,
+        Kinds(ks) => !conditional && (mask(ks) == bound || (flexible && list.is_empty(ks))),
+    }
+    if !matched || mask(p.witnesses) & bound != mask(p.witnesses) {
+        return Error("unexpected verdict or witness for \(name)")
+    }
+    let mut explicit = 0u64
+    for b in p.bindings {
+        if let Some(grants) = b.authority {
+            explicit += 1
+            if mask(grants) != bound {
+                return Error("wrong grants for \(name)")
+            }
+        }
+    }
+    if (digest != "" || name == "grpc" || name == "h2" || name == "proto" || name == "protoc_gen")
+        && explicit != 1 {
+        return Error("missing or duplicate consumer binding for \(name)")
+    }
+    if (digest != "" || name == "grpc" || name == "h2") && list.len(p.bindings) != 1 {
+        return Error("extra consumer binding for \(name)")
+    }
+    let exports = required(name)
+    for wanted in exports {
+        let mut found = false
+        for r in p.reached {
+            if r.name == wanted {
+                found = true
+            }
+        }
+        if !found {
+            return Error("missing export \(wanted)")
+        }
+    }
+    for module_name in modules(name) {
+        let mut found = false
+        for r in p.reached {
+            if string.starts_with(r.name, "\(module_name)/") {
+                found = true
+            }
+        }
+        if !found {
+            return Error("missing module \(module_name)")
+        }
+    }
+    let mut zero = false
+    let mut state = false
+    for r in p.reached {
+        let listed = std.list.contains(exports, r.name)
+        if !listed
+            && (
+                name == "proto"
+                    || name == "protoc_gen"
+                    || name == "smtp"
+                    || (name == "h2" && !pure_module(r.name))
+            ) {
+            return Error("unexpected export \(r.name)")
+        }
+        let wanted = expected(name, r.name, listed)
+        let actual = mask(r.kinds)
+        let subset = name == "llm" || flexible
+        if actual != wanted && (!subset || actual & wanted != actual) {
+            return Error("wrong reached kinds for \(r.name)")
+        }
+        if r.contained != 0
+            || r.provided != 0
+            || r.unresolved
+            || (digest != "" && r.operations != 0) {
+            return Error("unresolved or indirect authority in \(r.name)")
+        }
+        if actual == 0 {
+            zero = true
+        }
+        if pure_module(r.name) {
+            state = true
+        }
+    }
+    if list.is_empty(p.reached) || (flexible && !zero) || (name == "h2" && !state) {
+        return Error("missing exports for \(name)")
+    }
+    if (conditional && list.is_empty(p.carried))
+        || ((name == "collections" || name == "protoc_gen") && list.len(p.carried) != 1) {
+        return Error("unexpected carried export set for \(name)")
+    }
+    for row in p.carried {
+        let a = mask(row.inputs)
+        let b = mask(row.outputs)
+        let ok = match name {
+            "collections" => row.name == "lru/with_get_mut" && a == CALLBACK && b == 0,
+            "verify" => (a | b) == CALLBACK,
+            "grpc" => !string.starts_with(row.name, "wire/"),
+            "h2" => !pure_module(row.name),
+            "proto" | "bitpack" | "unicode" => false,
+            "protoc_gen" => row.name == "main/main" && a == bound && b == 0,
+            "parquet" => {
+                let allowed = CALLBACK | expected(name, row.name, true)
+                (a | b) & allowed == (a | b)
+            },
+            _ => true,
+        }
+        if !ok {
+            return Error("unexpected carried authority in \(row.name)")
+        }
+    }
+    Ok(())
+}
+
+pub fn check(card: receipt.Receipt, profile: String, digest: String) -> Result[(), String] {
+    let wanted = packages(profile)
+    if list.is_empty(wanted) {
+        return Error("unknown authority policy \(profile)")
+    }
+    let mut seen: Map[String, ()] = map.new()
+    for p in card.packages {
+        if map.contains(seen, p.id) {
+            return Error("duplicate binding \(p.id)")
+        }
+        map.insert(mut seen, clone(p.id), ())
+        if !std.list.contains(wanted, p.id) {
+            if profile == "datastar" || profile == "grpc" || profile == "h2" || profile == "smtp" {
+                continue
+            }
+            if profile != "parquet" || p.id != "hirsel.ai/bitpack@1" {
+                return Error("unexpected package \(p.id)")
+            }
+        }
+        if profile == "proto" && p.id == "hirsel.ai/bitpack@1" {
+            if list.len(p.bindings) != 1
+                || p.bindings[0].row != "hirsel.ai/proto@1: dependencies.bitpack"
+                || p.bindings[0].authority != None {
+                return Error("wrong bitpack binding")
+            }
+        }
+        let Some((_, tail)) = string.split_once(p.id, "/") else {
+            return Error("invalid package name")
+        }
+        let Some((name, _)) = string.split_once(tail, "@") else {
+            return Error("missing package major")
+        }
+        verify(p, name, digest)?
+    }
+    for id in wanted {
+        if !map.contains(seen, id) {
+            return Error("missing package \(id)")
+        }
+    }
+    Ok(())
+}

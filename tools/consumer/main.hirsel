@@ -1,0 +1,81 @@
+fn read(d: Dir, path: String) -> String waits {
+    let mut s = string.new()
+    if let Error(_) = std.file.read_string_bounded(d, mut s, path, receipt.LIMIT) {
+        fail("cannot read \(path)")
+    }
+    take s
+}
+
+fn root(output: String) -> Result[String, String] {
+    let Some((line, _)) = string.next_line(output, 0) else {
+        return Error("empty pack output")
+    }
+    let Some((_, tail)) = string.split_once(line, " ") else {
+        return Error("missing version")
+    }
+    let Some((_, hash)) = string.split_once(tail, " ") else {
+        return Error("missing root")
+    }
+    let Some(("sha256", hex)) = string.split_once(hash, ":") else {
+        return Error("invalid algorithm")
+    }
+    let Ok(decoded) = std.hex.decode_string(hex) else {
+        return Error("invalid digest")
+    }
+    if list.len(decoded) != 32 || std.hex.encode(decoded) != hex {
+        return Error("noncanonical digest")
+    }
+    Ok(string.from(hash))
+}
+
+fn substitute(template: String, token: String, digest: String) -> Result[String, String] {
+    let marker = "@\(token)_ROOT@"
+    let Some((before, after)) = string.split_once(template, marker) else {
+        return Error("absent \(marker)")
+    }
+    Ok("\(before)\(digest)\(after)")
+}
+
+pub fn main(argv: Args, d: Dir) -> Result[(), Exit] waits {
+    let n = args.len(argv)
+    if n < 2 {
+        return Error(Exit(status: 2))
+    }
+    let command = option.unwrap(args.get(argv, 0))
+    if command == "stage" {
+        let mut template = read(d, "hirsel.hdata.in")
+        for i in 1u64 .. n {
+            let token = option.unwrap(args.get(argv, i))
+            let hash = result.unwrap(root(read(d, "\(token).pack")))
+            template = result.unwrap(substitute(template, token, hash))
+        }
+        if string.contains(template, "_ROOT@") {
+            fail("unbound package in consumer template")
+        }
+        result.unwrap(std.file.write(d, "hirsel.hdata", string.as_bytes(template)))
+    } else if command == "audit" && n == 2 {
+        let profile = option.unwrap(args.get(argv, 1))
+        let card = match receipt.read(read(d, "audit.json")) {
+            Ok(take v) => take v,
+            Error(e) => fail("\(e.at) \(e.reason)"),
+        }
+        let digest = if profile == "collections" || profile == "graph" || profile == "verify" {
+            let file = if profile == "collections" {
+                "COLLECTIONS.pack"
+            } else if profile == "graph" {
+                "GRAPH.pack"
+            } else {
+                "VERIFY.pack"
+            }
+            result.unwrap(root(read(d, file)))
+        } else {
+            ""
+        }
+        if let Error(why) = policy.check(card, profile, digest) {
+            fail(why)
+        }
+    } else {
+        return Error(Exit(status: 2))
+    }
+    Ok(())
+}

@@ -1,0 +1,73 @@
+@test
+fn pack_header_and_refusals() -> Result[(), String] {
+    let hash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+    assert(root("p@1 1.0.0 \(hash)\ndep@1 1.0.0 bad\n") == Ok(clone(hash)))
+    assert(root("p@1 1.0.0 sha256:0000") == Error("noncanonical digest"))
+    assert(root("p@1 1.0.0 sha256:zz") == Error("invalid digest"))
+    assert(substitute("x@A_ROOT@y", "A", hash) == Ok("x\(hash)y"))
+    assert(substitute("x@B_ROOT@y", "A", hash) == Error("absent @A_ROOT@"))
+    Ok(())
+}
+
+fn exported(name: String, take kinds: List[String]) -> receipt.Reach {
+    receipt.Reach(
+        name: clone(name),
+        kinds: take kinds,
+        contained: 0,
+        provided: 0,
+        operations: 0,
+        unresolved: false,
+    )
+}
+
+fn snapshot_card(take kinds: List[String]) -> receipt.Receipt {
+    receipt.Receipt(
+        packages: [
+            receipt.Package(
+                id: "hirsel.ai/snapshot@1",
+                root: "p",
+                verdict: Kinds(["Dir"]),
+                witnesses: ["Dir"],
+                bindings: [receipt.Binding(row: "consumer", authority: Some(["Dir"]))],
+                reached: [
+                    exported("snapshot/check", ["Dir"]),
+                    exported("snapshot/check_with_options", ["Dir"]),
+                    exported("snapshot/accept", take kinds),
+                    exported("diff/unified", []),
+                ],
+                carried: [],
+            ),
+        ],
+    )
+}
+
+@test
+fn exact_authority_per_export() -> Result[(), String] {
+    assert(policy.check(snapshot_card(["Dir"]), "snapshot", "") == Ok(()))
+    assert(
+        policy.check(snapshot_card(["Net"]), "snapshot", "")
+            == Error("wrong reached kinds for snapshot/accept"),
+    )
+    assert(
+        policy.check(snapshot_card([]), "snapshot", "")
+            == Error("wrong reached kinds for snapshot/accept"),
+    )
+    assert(
+        policy.check(snapshot_card(["Dir"]), "snapshot", "q")
+            == Error("wrong packed root for snapshot"),
+    )
+    Ok(())
+}
+
+@test
+fn invalid_receipts_cannot_pass_as_empty_or_pure() -> Result[(), String] {
+    let Error(e) = receipt.read("{\"v\":2,\"command\":\"audit\",\"exit\":2}") else {
+        fail("accepted failed audit")
+    }
+    assert(e.at == "/exit")
+    let Error(d) = receipt.read("{\"v\":2,\"v\":2}") else {
+        fail("accepted duplicate version")
+    }
+    assert(d.reason == "duplicate key")
+    Ok(())
+}
