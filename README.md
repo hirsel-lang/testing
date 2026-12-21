@@ -281,8 +281,8 @@ bytes differ at offset 18 (0x12); left has 40 bytes, right has 41
 Run the test lines in .github/workflows/laws.yml from the root with
 `hirsel test` and `--all --rerun --frozen --test-timeout 300 -j 2`.
 The read-only cases use `--fixture cases=fixtures/golden`. Acceptance writes
-only to temporary directories. The six symlink layouts are checked in under
-fixtures/work/links. The pure package has an empty grant list.
+only to temporary directories. The symlink checks use
+`--fixture d=fixtures/work/links` and inspect the original links after each refusal. The pure package has an empty grant list.
 
 The reference job builds tools/reference to fill the absolute fixture directory
 in fixtures/reference.hdata.in. Exec binds a fixed image path. Before running

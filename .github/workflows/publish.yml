@@ -21,7 +21,11 @@ jobs:
         run: hirsel build . --frozen --grant LaunchDir=fixtures -o reference
       - run: tools/reference/reference --hirsel-dir=fixtures "$GITHUB_WORKSPACE/fixtures" -- "$GITHUB_WORKSPACE/fixtures/golden"
       - name: Run the package tests
-        run: hirsel test . --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --grant 'Exec=fixtures/reference.hdata oracle'
+        run: |
+          hirsel test . --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch --all --frozen --rerun --test-timeout 300 -j 2
+          hirsel test . --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component --all --frozen --rerun --test-timeout 300 -j 2
+          hirsel test . --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --filter /golden_laws/golden_
+          hirsel test . --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --grant 'Exec=fixtures/reference.hdata oracle' --exact hirsel.ai/testing@0/golden_laws/pinned_reference_and_denials
       - id: oidc
         uses: hirsel-lang/.github/.github/actions/oidc-token-command@92df2e6c97a36c79b483ebb8fa65a60a5d415e88
         with:

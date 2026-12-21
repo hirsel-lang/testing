@@ -36,11 +36,11 @@ pkg_v1.Package(
         runs: [
             (
                 "hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component",
-                TestRun(grant_change: Some(ReplaceAll([Dir("fixtures/work/links")]))),
+                TestRun(grant_change: Some(ReplaceAll([ReadOnlyDir("d")]))),
             ),
             (
                 "hirsel.ai/testing@0/golden_laws/accept_updates_only_scratch",
-                TestRun(grant_change: Some(ReplaceAll([Dir("fixtures/work"), Stdout]))),
+                TestRun(grant_change: Some(ReplaceAll([Dir("."), Stdout]))),
             ),
             (
                 "hirsel.ai/testing@0/golden_laws/pinned_reference_and_denials",
