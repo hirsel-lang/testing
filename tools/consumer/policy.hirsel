@@ -233,6 +233,7 @@ fn packages(profile: String) -> List[String] {
         "collections" => ["hirsel.ai/collections@1"],
         "verify" => ["hirsel.ai/verify@1"],
         "graph" => ["hirsel.ai/graph@1"],
+        "math" => ["hirsel.ai/math@1"],
         "crdt" => ["hirsel.ai/crdt@1"],
         "unicode" => ["hirsel.ai/unicode@1"],
         "decimal" => ["hirsel.ai/decimal@1"],
