@@ -6,7 +6,7 @@ pkg_v1.Package(
     sources: [("main.hirsel","main")],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("mime", Published(package:"hirsel.ai/mime", major:1, root:"sha256:421995cd1c07537742496b35e5548c9a2b9befda2bab314cf129f422a5a6a063", locator:Archive("mime.hpkg"), authority:[])),
+        ("mime", Published(package:"hirsel.ai/mime", major:1, root:"sha256:01014244059e875052fdc3eaf3bef9f38d8bdf22b3343affde7f6469bd6c1465", locator:Archive("mime.hpkg"), authority:[])),
     ],
     program: Some(Program(module: Some("main"))),
     tests: Some(Tests(sources:[("laws.hirsel","main")], root_limit:Some(67108864), grants:[],runs:[])),
