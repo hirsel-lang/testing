@@ -1,0 +1,21 @@
+@test
+fn browser_modules_and_fonts() -> Result[(), String] {
+    assert(media("App.MJS") == "application/javascript; charset=utf-8")
+    assert(media("engine.js") == "application/javascript; charset=utf-8")
+    assert(media("engine.wasm") == "application/wasm")
+    assert(media("index.html") == "text/html")
+    assert(media("ui.css") == "text/css")
+    assert(media("ui.wgsl") == "text/plain; charset=utf-8")
+    assert(media("ui.ttf") == "font/ttf")
+    assert(media("unknown") == "application/octet-stream")
+    Ok(())
+}
+
+@test
+fn decoded_path_components() -> Result[(), String] {
+    assert(visible("bundle-123.js"))
+    for name in ["..", ".env", ".", "a/b", "a\\b", ""] {
+        assert(!visible(name))
+    }
+    Ok(())
+}

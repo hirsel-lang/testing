@@ -1,0 +1,106 @@
+fn media(name: String) -> String {
+    let Some(extension) = std.path.extension(name) else {
+        return "application/octet-stream"
+    }
+    let mut ext = string.from(extension)
+    string.make_ascii_lower(mut ext)
+    match ext {
+        "js" | "mjs" => "application/javascript; charset=utf-8",
+        "wgsl" => "text/plain; charset=utf-8",
+        "ttf" => "font/ttf",
+        _ => match mime.for_extension(ext) {
+            Some(take s) => take s,
+            None => "application/octet-stream",
+        },
+    }
+}
+
+fn visible(name: String) -> bool {
+    name != ""
+        && !string.starts_with(name, ".")
+        && !string.contains(name, "/")
+        && !string.contains(name, "\\")
+}
+
+fn file(web: Dir, parts: List[String]) -> Result[std.http.Response, std.http.HandlerError] waits {
+    let mut root = web
+    let mut name = string.from("index.html")
+    for i in 0u64 .. list.len(parts) {
+        if !visible(parts[i]) {
+            return std.http.response(404, b"", false)
+        }
+        if i + 1 == list.len(parts) {
+            name = string.from(parts[i])
+        } else {
+            let Ok(child) = std.dir.narrow(root, parts[i]) else {
+                return std.http.response(404, b"", false)
+            }
+            root = child
+        }
+    }
+    let Ok(Stat(kind: File, size, modified_ns, ..)) = std.dir.stat(root, name) else {
+        return std.http.response(404, b"", false)
+    }
+    let kind = media(name)
+    let mut response = std.http.response_file(
+        200,
+        std.http_writer.FileSpan(root, path: take name, size, modified_ns, offset: 0, length: size),
+    )?
+    std.http.header(mut response, b"Content-Type", std.http.copy_bytes(string.as_bytes(kind)))?
+    std.http.header(mut response, b"X-Content-Type-Options", b"nosniff")?
+    Ok(take response)
+}
+
+fn serve_asset(
+    req: std.http.Request,
+    scratch: Region,
+    mut out: std.http.Responder,
+    web: Dir,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    let mut response = file(web, std.http.segments(req))?
+    std.http.header(mut response, b"Cache-Control", b"no-cache")?
+    Ok(Reply(take response))
+}
+
+pub fn main(
+    argv: Args,
+    web: Dir,
+    n: Net,
+    c: Clock,
+    tasks: Tasks,
+    err: Stderr,
+    out: Stdout,
+) -> Result[(), Exit] waits {
+    if args.len(argv) > 1 {
+        return Error(Exit(status: 2))
+    }
+    let port: u16 = if let Some(text) = args.get(argv, 0) {
+        let parsed: Result[u16, ParseError] = int.parse(text)
+        let Ok(value) = parsed else {
+            return Error(Exit(status: 2))
+        }
+        value
+    } else {
+        8787
+    }
+    let mut b: std.router.Builder[Dir] = std.router.builder()
+    result.unwrap(std.router.add(mut b, "GET", "/{path...}", std.router.raw(serve_asset)))
+    let routes = result.unwrap(std.router.build(take b))
+    let Ok((take listener, addr)) = host.listen(n, std.net.localhost(port), 16) else {
+        return Error(Exit(status: 1))
+    }
+    result.unwrap(stdout.write(out, "\((int.widen(addr.port): u64))\n"))
+    let mut listeners: List[Listener] = list.with_capacity(1)
+    list.push(mut listeners, take listener)
+    let cfg = std.http.defaults()
+    let _ = std.http.serve(
+        Listeners(take listeners, None),
+        c,
+        tasks,
+        err,
+        take cfg,
+        take routes,
+        web,
+    )
+    Ok(())
+}
