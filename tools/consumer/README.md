@@ -1,18 +1,20 @@
 # Packed consumer checks
 
-Check out this repository under `ci-testing` at a fixed revision. Run these
-commands in the consuming repository. Use a fresh consumer directory with a
-`main.hirsel` and a `hirsel.hdata.in` that binds the archive at
-`@SNAPSHOT_ROOT@`. Give the executable only its normal grants.
+Check out this repository under `ci-testing` at a fixed revision and
+the consuming repository under `source`. Start in their common, empty
+parent directory. The CLI must see the consumer outside either workspace.
+The init step copies the template and main module into a new directory.
+Give the executable only its normal grants.
 
 ```
-hirsel pack . --frozen -o examples/consumer/snapshot.hpkg > examples/consumer/SNAPSHOT.pack
-hirsel run ci-testing/tools/consumer --frozen --dir examples/consumer -- stage SNAPSHOT
-hirsel lock examples/consumer
-hirsel build examples/consumer --frozen --grant Dir=. -o check-consumer
+hirsel run ci-testing/tools/consumer --frozen --dir . -- init source/examples/consumer
+hirsel pack source --frozen -o consumer/snapshot.hpkg > consumer/SNAPSHOT.pack
+hirsel run ci-testing/tools/consumer --frozen --dir consumer -- stage SNAPSHOT
+hirsel lock consumer
+hirsel build consumer --frozen --grant Dir=. -o check-consumer
 ./check-consumer
-hirsel audit examples/consumer --frozen --json > examples/consumer/audit.json
-hirsel run ci-testing/tools/consumer --frozen --dir examples/consumer -- audit snapshot
+hirsel audit consumer --frozen --json > consumer/audit.json
+hirsel run ci-testing/tools/consumer --frozen --dir consumer -- audit snapshot
 ```
 
 Check each exit status. For multiple archives pass one uppercase token per

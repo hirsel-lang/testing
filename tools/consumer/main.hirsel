@@ -42,7 +42,16 @@ pub fn main(argv: Args, d: Dir) -> Result[(), Exit] waits {
         return Error(Exit(status: 2))
     }
     let command = option.unwrap(args.get(argv, 0))
-    if command == "stage" {
+    if command == "init" && n == 2 {
+        let path = option.unwrap(args.get(argv, 1))
+        let source = result.unwrap(std.dir.narrow(d, path))
+        let manifest = read(source, "hirsel.hdata.in")
+        let code = read(source, "main.hirsel")
+        result.unwrap(std.dir.create_dir(d, "consumer"))
+        let dest = result.unwrap(std.dir.narrow(d, "consumer"))
+        result.unwrap(std.file.write(dest, "hirsel.hdata.in", string.as_bytes(manifest)))
+        result.unwrap(std.file.write(dest, "main.hirsel", string.as_bytes(code)))
+    } else if command == "stage" {
         let mut template = read(d, "hirsel.hdata.in")
         for i in 1u64 .. n {
             let token = option.unwrap(args.get(argv, i))
