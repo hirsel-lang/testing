@@ -92,58 +92,127 @@ fn duplicate_names_must_agree() -> Result[(), String] {
 }
 
 @test
-fn a_bad_destination_changes_nothing(d: Dir) -> Result[(), String] waits {
-    result.unwrap(std.dir.create_dir(d, "golden"))
-    result.unwrap(std.file.write(d, "golden/a.golden", b"old\n"))
-    let mut blocks: List[golden.Block] = list.new()
-    list.push(mut blocks, block("a", "new\n"))
-    let missing = accept.write(d, "absent", blocks)
-    check(missing.written == 0, "wrote into an absent DIR")?
-    check(failure(missing) == "open", "an absent DIR is not CannotOpen")?
-    check(names(d) == "golden", "an absent DIR was created")?
-    // A directory a later NAME needs is missing: the earlier file is not written either.
-    list.push(mut blocks, block("sub/b", "b\n"))
-    let nested = accept.write(d, "golden", blocks)
-    check(nested.written == 0, "wrote before every directory was open")?
-    check(failure(nested) == "open", "a missing NAME directory is not CannotOpen")?
-    check(read(d, "golden/a.golden") == Some("old\n"), "a.golden changed")?
-    check(names(d) == "golden", "a directory outside DIR was created")?
-    check(names(result.unwrap(std.dir.narrow(d, "golden"))) == "a.golden", "DIR gained a file")?
-    // A file that cannot be replaced stays as it was: here a directory holds its name.
-    result.unwrap(std.dir.create_dir(d, "golden/c.golden"))
-    let mut first: List[golden.Block] = list.new()
-    list.push(mut first, block("c", "c\n"))
-    let denied = accept.write(d, "golden", first)
-    check(denied.written == 0, "a refused file was counted")?
-    check(failure(denied) == "write", "a refused file is not CannotWrite")?
-    check(names(result.unwrap(std.dir.narrow(d, "golden"))) == "a.golden c.golden", "temp left")
+fn a_bad_destination_changes_nothing(root: Dir) -> Result[(), String] waits {
+    scratch.with_dir(
+        root,
+        fn(d: Dir) -> Result[(), String] waits {
+            result.unwrap(std.dir.create_dir(d, "golden"))
+            result.unwrap(std.file.write(d, "golden/a.golden", b"old\n"))
+            let mut blocks: List[golden.Block] = list.new()
+            list.push(mut blocks, block("a", "new\n"))
+            let missing = accept.write(d, "absent", blocks)
+            check(missing.written == 0, "wrote into an absent DIR")?
+            check(failure(missing) == "open", "an absent DIR is not CannotOpen")?
+            check(names(d) == "golden", "an absent DIR was created")?
+            // A directory a later NAME needs is missing: the earlier file is not written either.
+            list.push(mut blocks, block("sub/b", "b\n"))
+            let nested = accept.write(d, "golden", blocks)
+            check(nested.written == 0, "wrote before every directory was open")?
+            check(failure(nested) == "open", "a missing NAME directory is not CannotOpen")?
+            check(read(d, "golden/a.golden") == Some("old\n"), "a.golden changed")?
+            check(names(d) == "golden", "a directory outside DIR was created")?
+            check(
+                names(result.unwrap(std.dir.narrow(d, "golden"))) == "a.golden",
+                "DIR gained a file",
+            )?
+            // A file that cannot be replaced stays as it was: here a directory holds its name.
+            result.unwrap(std.dir.create_dir(d, "golden/c.golden"))
+            let mut first: List[golden.Block] = list.new()
+            list.push(mut first, block("c", "c\n"))
+            let denied = accept.write(d, "golden", first)
+            check(denied.written == 0, "a refused file was counted")?
+            check(failure(denied) == "write", "a refused file is not CannotWrite")?
+            check(
+                names(result.unwrap(std.dir.narrow(d, "golden"))) == "a.golden c.golden",
+                "temp left",
+            )
+        },
+    )
 }
 
 @test
-fn accepted_files_hold_the_new_values(d: Dir) -> Result[(), String] waits {
-    result.unwrap(std.dir.create_dir(d, "golden"))
-    result.unwrap(std.dir.create_dir(d, "golden/sub"))
-    result.unwrap(std.file.write(d, "golden/current.golden", b"kept\n"))
-    result.unwrap(std.file.write(d, "golden/stale.golden", b"old\nlonger than new\n"))
-    let mut blocks: List[golden.Block] = list.new()
-    list.push(mut blocks, block("fresh", "first\n"))
-    list.push(mut blocks, block("stale", "new\n"))
-    list.push(mut blocks, block("sub/deep", "deep\n"))
-    let outcome = accept.write(d, "golden", blocks)
-    check(outcome.written == 3 && failure(outcome) == "none", "accept did not write all three")?
-    check(read(d, "golden/current.golden") == Some("kept\n"), "current.golden changed")?
-    check(read(d, "golden/stale.golden") == Some("new\n"), "stale.golden is not the new value")?
-    check(read(d, "golden/fresh.golden") == Some("first\n"), "fresh.golden is not the new value")?
-    check(read(d, "golden/sub/deep.golden") == Some("deep\n"), "sub/deep.golden is wrong")?
-    let listed = names(result.unwrap(std.dir.narrow(d, "golden")))
-    check(listed == "current.golden fresh.golden stale.golden sub", "accept left other files")?
-    // `.` is the working directory itself.
-    let mut here: List[golden.Block] = list.new()
-    list.push(mut here, block("top", "t\n"))
-    check(accept.write(d, ".", here).written == 1, "DIR `.` refused")?
-    check(read(d, "top.golden") == Some("t\n"), "DIR `.` did not write top.golden")?
-    // No blocks: nothing is opened, so an absent DIR is no error.
-    let empty: List[golden.Block] = list.new()
-    let none = accept.write(d, "absent", empty)
-    check(none.written == 0 && failure(none) == "none", "no blocks with an absent DIR failed")
+fn accepted_files_hold_the_new_values(root: Dir) -> Result[(), String] waits {
+    scratch.with_dir(
+        root,
+        fn(d: Dir) -> Result[(), String] waits {
+            result.unwrap(std.dir.create_dir(d, "golden"))
+            result.unwrap(std.dir.create_dir(d, "golden/sub"))
+            result.unwrap(std.file.write(d, "golden/current.golden", b"kept\n"))
+            result.unwrap(std.file.write(d, "golden/stale.golden", b"old\nlonger than new\n"))
+            let mut blocks: List[golden.Block] = list.new()
+            list.push(mut blocks, block("fresh", "first\n"))
+            list.push(mut blocks, block("stale", "new\n"))
+            list.push(mut blocks, block("sub/deep", "deep\n"))
+            let outcome = accept.write(d, "golden", blocks)
+            check(
+                outcome.written == 3 && failure(outcome) == "none",
+                "accept did not write all three",
+            )?
+            check(read(d, "golden/current.golden") == Some("kept\n"), "current.golden changed")?
+            check(
+                read(d, "golden/stale.golden") == Some("new\n"),
+                "stale.golden is not the new value",
+            )?
+            check(
+                read(d, "golden/fresh.golden") == Some("first\n"),
+                "fresh.golden is not the new value",
+            )?
+            check(read(d, "golden/sub/deep.golden") == Some("deep\n"), "sub/deep.golden is wrong")?
+            let listed = names(result.unwrap(std.dir.narrow(d, "golden")))
+            check(
+                listed == "current.golden fresh.golden stale.golden sub",
+                "accept left other files",
+            )?
+            // `.` is the working directory itself.
+            let mut here: List[golden.Block] = list.new()
+            list.push(mut here, block("top", "t\n"))
+            check(accept.write(d, ".", here).written == 1, "DIR `.` refused")?
+            check(read(d, "top.golden") == Some("t\n"), "DIR `.` did not write top.golden")?
+            // No blocks: nothing is opened, so an absent DIR is no error.
+            let empty: List[golden.Block] = list.new()
+            let none = accept.write(d, "absent", empty)
+            check(
+                none.written == 0 && failure(none) == "none",
+                "no blocks with an absent DIR failed",
+            )
+        },
+    )
+}
+
+fn link_ids(d: Dir) -> List[u64] waits {
+    let mut ids: List[u64] = []
+    for name in ["work/golden/leaf.golden", "work/external", "work/alias", "work/golden/sub"] {
+        let stat = result.unwrap(std.dir.stat(d, name))
+        let Symlink = stat.kind else {
+            fail("replaced link \(name)")
+        }
+        list.push(mut ids, stat.inode)
+    }
+    take ids
+}
+
+@test
+fn acceptance_refuses_every_link_component(d: Dir) -> Result[(), String] waits {
+    let work = result.unwrap(std.dir.narrow(d, "work"))
+    let root = result.unwrap(std.dir.narrow(work, "golden"))
+    let a = block("a", "new\n")
+    let before = link_ids(d)
+    let leaf = accept.write(work, "golden", [block("leaf", "new\n")])
+    assert(leaf.written == 0 && failure(leaf) == "write")
+    for into in ["external", "external/golden", "alias/golden"] {
+        let refused = accept.write(work, into, [clone(a)])
+        assert(refused.written == 0 && failure(refused) == "open")
+    }
+    for name in ["sub/x", "sub/inner/x"] {
+        let refused = accept.write(work, "golden", [clone(a), block(name, "new\n")])
+        assert(refused.written == 0 && failure(refused) == "open")
+    }
+    assert(read(d, "outside/leaf.golden") == Some("outside\n"))
+    assert(read(root, "a.golden") == Some("old\n"))
+    assert(names(result.unwrap(std.dir.narrow(d, "outside"))) == "golden inner leaf.golden")
+    for path in ["outside/golden", "outside/inner", "work/real/golden"] {
+        assert(names(result.unwrap(std.dir.narrow(d, path))) == ".gitkeep")
+    }
+    assert(link_ids(d) == before)
+    Ok(())
 }

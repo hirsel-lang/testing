@@ -1,0 +1,10 @@
+exec_v1.Policy(profiles: [
+    ("oracle", Profile(
+        image: "/usr/bin/printf",
+        sha256: "e6b0e5cee964f1bbee2111700cabb1b1c9d15821b062f197dd8efa2993d202ab",
+        argv0: "printf",
+        args: [[Lit("alpha\\nbeta\\n")]],
+        env: [],
+        dirs: [("goldens", "@GOLDENS@")],
+    )),
+])

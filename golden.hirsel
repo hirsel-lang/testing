@@ -25,6 +25,35 @@ pub type Golden =
     | Unrenderable(name: String, reason: String)
     | BadName(name: String)
 
+// Pin every parent and open the final regular file without following links.
+fn reviewed(dir: Dir, path: String) -> Result[String, std.file.Error] waits {
+    let mut parent = dir
+    let mut start = 0u64
+    while let Some(end) = string.find(path, start, "/") {
+        parent = std.dir.narrow(parent, string.slice(path, start, end)) ?=> |e| Io(e)
+        start = end + 1
+    }
+    let leaf = std
+        .dir
+        .component(clone(list.slice(string.as_bytes(path), start, string.byte_len(path))))
+        ?=> |_| Io(Denied)
+    let mut file = std.dir.open_regular(parent, leaf) ?=> |e| Io(e)
+    let mut contents: Bytes = list.with_capacity(4096)
+    loop {
+        if list.len(contents) == list.capacity(contents) {
+            let extra = list.len(contents)
+            list.reserve(mut contents, extra)
+        }
+        let count = std.file.read_into(mut file, mut contents) ?=> |e| Io(e)
+        if count == 0 {
+            break
+        }
+    }
+    std.file.close(take file) ?=> |e| Io(e)
+    let text = string.from_utf8(take contents) ?=> |_| NotUtf8
+    Ok(take text)
+}
+
 /// Compares `got` with `NAME.golden` in `dir`. `Ok(())` when they are byte-equal. On
 /// `Differs` or `Missing` it first writes `got` to `out` as a pending block, which `accept`
 /// turns into the file. It never writes to `dir`.
@@ -34,9 +63,8 @@ pub fn text(dir: Dir, out: Stdout, name: String, got: String) -> Result[(), Gold
     }
     let mut path = string.from(name)
     string.push(mut path, ".golden")
-    let mut want = string.new()
-    match std.file.read_string(dir, mut want, path) {
-        Ok(()) => {},
+    let want = match reviewed(dir, path) {
+        Ok(take value) => take value,
         Error(Io(NotFound)) => {
             pending(out, name, got)
             return Error(Missing(name: string.from(name)))

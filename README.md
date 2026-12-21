@@ -1,6 +1,6 @@
 # hirsel.ai/testing
 
-Use `hirsel.ai/testing/pure@0` for assertions, table tests, diffs, vectors and
+Use `hirsel.ai/testing_pure@0` for assertions, table tests, diffs, vectors and
 normalization with **`authority: []`**. The full `hirsel.ai/testing@0` includes the
 same modules plus scratch directories, golden files and the accept program.
 Both depend only on toolchain `std@1`.
@@ -278,12 +278,21 @@ bytes differ at offset 18 (0x12); left has 40 bytes, right has 41
 
 ## Laws
 
-`hirsel test . --locked --rerun` runs all package laws, including the filesystem
-checks in private test directories. `hirsel test pure --locked --rerun` exercises
-the shared helpers with an empty grant list.
-`tools/golden-laws.sh HIRSEL` runs the laws that read golden files (`golden_laws.hirsel`)
-and the `accept` law, end to end, each in a fixture package with an absolute read-only
-grant: today a test grant cannot name a directory of its own package by a relative path.
-`tools/wasm-parity.sh HIRSEL` checks that the pure core (`diff.text`, `diff.first_line`,
-`diff.hex` and `approx`) gives the same bytes natively and on Wasm32, with
-`hirsel compute parity` over the fixed case stream in `tools/parity.hirsel`.
+Run the test lines in .github/workflows/laws.yml from the root with
+`hirsel test` and `--all --rerun --frozen --test-timeout 300 -j 2`.
+The read-only cases use `--fixture cases=fixtures/golden`. Acceptance writes
+only to temporary directories. The six symlink layouts are checked in under
+fixtures/work/links. The pure package has an empty grant list.
+
+The reference job builds tools/reference to fill the absolute fixture directory
+in fixtures/reference.hdata.in. The reviewed policy permits only the pinned
+GNU printf with one literal argument, an empty environment and the goldens
+directory. A different image must fail before execution. The test checks denied
+arguments and profiles, exact stdout and agreement with same.golden.
+
+The approximation cases follow CPython 3.13.1 (067145177975eadd61a0c907d0d177f7b6a5a3de)
+Lib/test/test_math.py IsCloseTests. There are 58 expected comparisons. The two
+negative-tolerance exceptions have no equivalent in the boolean API.
+See fixtures/CPYTHON-LICENSE. For native and Wasm32 parity the workflow runs
+`hirsel compute parity pure --export hirsel.ai/testing_pure@0/parity/sweep --input ""`
+on the fixed case stream in pure/parity.hirsel.

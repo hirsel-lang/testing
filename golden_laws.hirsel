@@ -1,18 +1,20 @@
-// Laws of golden.text and golden.value that need a read-only Dir. tools/golden-laws.sh runs
-// them in a fixture package whose test grant names fixtures/golden by absolute path.
-// fixtures/golden holds `same.golden` = "alpha\nbeta\n", `other.golden` = "alpha\nbeta\ngamma\n"
-// and `record.golden`, and no `absent.golden`.
 @test
-fn golden_equal_content_passes(dir: Dir, out: Stdout) -> Result[(), golden.Golden] waits {
-    golden.text(dir, out, "same", "alpha\nbeta\n")
+fn golden_equal_content_passes(cases: Dir, out: Stdout) -> Result[(), golden.Golden] waits {
+    let Error(Denied) = std.file.write(cases, "forbidden.golden", b"denied") else {
+        fail("fixture writable")
+    }
+    let Error(Unreadable(..)) = golden.text(cases, out, "alias", "alpha\nbeta\n") else {
+        fail("followed a fixture link")
+    }
+    golden.text(cases, out, "same", "alpha\nbeta\n")
 }
 
 @test
 fn golden_difference_fails_at_first_differing_line(
-    dir: Dir,
+    cases: Dir,
     out: Stdout,
 ) -> Result[(), String] waits {
-    match golden.text(dir, out, "other", "alpha\nBETA\ngamma\n") {
+    match golden.text(cases, out, "other", "alpha\nBETA\ngamma\n") {
         Error(Differs(name, line, diff)) => {
             assert(name == "other")
             assert(line == 2)
@@ -21,7 +23,7 @@ fn golden_difference_fails_at_first_differing_line(
         _ => return Error(string.from("a changed second line must be Differs at line 2")),
     }
     // A value that ends early differs at the line after its last.
-    match golden.text(dir, out, "other", "alpha\nbeta\n") {
+    match golden.text(cases, out, "other", "alpha\nbeta\n") {
         Error(Differs(name: _, line: at, diff: _)) => assert(at == 3),
         _ => return Error(string.from("a missing third line must be Differs at line 3")),
     }
@@ -29,12 +31,12 @@ fn golden_difference_fails_at_first_differing_line(
 }
 
 @test
-fn golden_missing_file_fails(dir: Dir, out: Stdout) -> Result[(), String] waits {
-    match golden.text(dir, out, "absent", "anything\n") {
+fn golden_missing_file_fails(cases: Dir, out: Stdout) -> Result[(), String] waits {
+    match golden.text(cases, out, "absent", "anything\n") {
         Error(Missing(name)) => assert(name == "absent"),
         _ => return Error(string.from("a missing golden file must fail as Missing")),
     }
-    match golden.text(dir, out, "../same", "alpha\nbeta\n") {
+    match golden.text(cases, out, "../same", "alpha\nbeta\n") {
         Error(BadName(name: _)) => {},
         _ => return Error(string.from("a name leaving the directory must be BadName")),
     }
@@ -48,9 +50,94 @@ type Item: codec {
 }
 
 @test
-fn golden_value_renders_pretty_json(dir: Dir, out: Stdout) -> Result[(), golden.Golden] waits {
+fn golden_value_renders_pretty_json(cases: Dir, out: Stdout) -> Result[(), golden.Golden] waits {
     let mut tags: List[String] = list.new()
     list.push(mut tags, string.from("a"))
     list.push(mut tags, string.from("b"))
-    golden.value(dir, out, "record", Item(name: string.from("widget"), count: 3, tags: take tags))
+    golden.value(cases, out, "record", Item(name: string.from("widget"), count: 3, tags: take tags))
+}
+
+fn reference(name: String, arg: Bytes) -> Launch {
+    Launch(
+        program: clone(name),
+        args: [clone(arg)],
+        env: [],
+        dir: "goldens",
+        path: "",
+        io: Streams(stdin: Discard, stdout: Piped, stderr: Discard),
+    )
+}
+
+@test
+fn pinned_reference_and_denials(
+    cases: Dir,
+    out: Stdout,
+    programs: Exec,
+) -> Result[(), String] waits {
+    let literal = b"alpha\\nbeta\\n"
+    let Error(Denied) = exec.spawn(programs, reference("ungranted", literal)) else {
+        fail("ungranted program accepted")
+    }
+    let Error(Denied) = exec.spawn(programs, reference("oracle", b"other")) else {
+        fail("unapproved argument accepted")
+    }
+    let Ok(
+        Spawned(take child, _, Some(take stream), _),
+    ) = exec.spawn(programs, reference("oracle", literal)) else {
+        fail("pinned reference refused")
+    }
+    let mut pipe = take stream
+    let mut proc = take child
+    let mut captured: Bytes = list.with_capacity(64)
+    loop {
+        let n = result
+            .unwrap(host.recv_bounded(mut pipe, mut captured, 64 - list.len(captured), Never))
+        if n == 0 {
+            break
+        }
+        assert(list.len(captured) < 64)
+    }
+    let Ok(Exited(0)) = exec.wait(mut proc, Never) else {
+        fail("reference failed")
+    }
+    assert(captured == b"alpha\nbeta\n")
+    golden.text(cases, out, "same", result.unwrap(string.from_utf8(take captured)))
+        ?=> |_| "wrong matching fixture"
+    Ok(())
+}
+
+@test
+fn accept_updates_only_scratch(root: Dir, out: Stdout) -> Result[(), String] waits {
+    let report =
+        "{\"result\":{\"tests\":[{\"passed\":true,\"stdout\":\"\"},{\"passed\":false,\"stdout\":\"@@hirsel.ai/testing golden v1 stale 10\\nnew\\nlines\\n\\n@@end hirsel.ai/testing golden\\n@@hirsel.ai/testing golden v1 fresh 6\\nfirst\\n\\n@@end hirsel.ai/testing golden\\n\"}]}}"
+    let blocks = accept.collect(report)?
+    scratch.with_dir(
+        root,
+        fn(work: Dir) -> Result[(), String] waits {
+            result.unwrap(std.file.write(work, "current.golden", b"kept\n"))
+            result.unwrap(std.file.write(work, "stale.golden", b"old\n"))
+            let Ok(()) = golden.text(work, out, "current", "kept\n") else {
+                fail("match rejected")
+            }
+            let Error(Differs(line: 1, ..)) = golden.text(work, out, "stale", "new\nlines\n") else {
+                fail("stale classified incorrectly")
+            }
+            let Error(Missing(..)) = golden.text(work, out, "fresh", "first\n") else {
+                fail("missing classified incorrectly")
+            }
+            let result = accept.write(work, ".", blocks)
+            assert(result.written == 2 && option.is_none(result.failure))
+            for (
+                name,
+                expected,
+            ) in [("current", "kept\n"), ("stale", "new\nlines\n"), ("fresh", "first\n")] {
+                let Ok(()) = golden.text(work, out, name, expected) else {
+                    fail("accept changed the wrong bytes")
+                }
+            }
+            Ok(())
+        },
+    )?
+
+    Ok(())
 }

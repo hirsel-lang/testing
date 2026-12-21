@@ -1,10 +1,9 @@
 name: Package laws
-
 on:
   pull_request:
+    branches: [main]
   push:
     branches: [main]
-    tags: ['v*']
   schedule:
     - cron: '5 4 * * *'
   workflow_dispatch:
@@ -18,15 +17,65 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@bc18c7becac5a04de9eb28b0ba5f44f36de7d43b
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@11b0538f2a0a177f1e6dff9fa81c74cca3e28200
     with:
       paths: |-
         .
+        tools/reference
         pure
-      add-paths: |-
-        .
+        tools/consumer
+        tools/serve
+      tests: |-
+        . --grant Fs --grant Stdout --filter /accept_laws/ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch
+        . --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_
         pure
-      allow: '{".":"Dir,Stdout,Stderr,Args"}'
+        tools/consumer
+        tools/serve
+      required: |-
+        hirsel.ai/testing@0/laws/pep485_isclose_vectors
+        hirsel.ai/consumer_check@1/main/exact_authority_per_export
+        hirsel.ai/consumer_check@1/main/invalid_receipts_cannot_pass_as_empty_or_pure
+        hirsel.ai/consumer_check@1/main/pack_header_and_refusals
+        hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component
+        hirsel.ai/testing@0/golden_laws/accept_updates_only_scratch
+        hirsel.ai/testing@0/golden_laws/golden_equal_content_passes
+        hirsel.ai/testing@0/golden_laws/golden_missing_file_fails
+        hirsel.ai/testing@0/golden_laws/golden_difference_fails_at_first_differing_line
+        hirsel.ai/testing@0/golden_laws/golden_value_renders_pretty_json
+        hirsel.ai/example_server@1/main/browser_modules_and_fonts
+        hirsel.ai/example_server@1/main/decoded_path_components
+      floors: '{". --grant Fs --grant Stdout --filter /accept_laws/ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":28,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":16,"tools/consumer":3,"tools/serve":2}'
+      corpus: |-
+        . --grant Fs --grant Stdout --filter /accept_laws/ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch
+        . --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_
+        pure
+        tools/consumer
+        tools/serve
+      corpus-required: |-
+        hirsel.ai/testing@0/laws/pep485_isclose_vectors
+        hirsel.ai/consumer_check@1/main/exact_authority_per_export
+        hirsel.ai/consumer_check@1/main/invalid_receipts_cannot_pass_as_empty_or_pure
+        hirsel.ai/consumer_check@1/main/pack_header_and_refusals
+        hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component
+        hirsel.ai/testing@0/golden_laws/accept_updates_only_scratch
+        hirsel.ai/testing@0/golden_laws/golden_equal_content_passes
+        hirsel.ai/testing@0/golden_laws/golden_missing_file_fails
+        hirsel.ai/testing@0/golden_laws/golden_difference_fails_at_first_differing_line
+        hirsel.ai/testing@0/golden_laws/golden_value_renders_pretty_json
+        hirsel.ai/example_server@1/main/browser_modules_and_fonts
+        hirsel.ai/example_server@1/main/decoded_path_components
+      corpus-floors: '{". --grant Fs --grant Stdout --filter /accept_laws/ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":28,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":16,"tools/consumer":3,"tools/serve":2}'
       checks: |
-        tools/golden-laws.sh hirsel
-        tools/wasm-parity.sh hirsel
+        hirsel compute parity pure --export hirsel.ai/testing_pure@0/parity/sweep --input ""
+  reference:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@11b0538f2a0a177f1e6dff9fa81c74cca3e28200
+      - working-directory: tools/reference
+        run: hirsel build . --frozen --grant LaunchDir=fixtures -o reference
+      - run: tools/reference/reference --hirsel-dir=fixtures "$GITHUB_WORKSPACE/fixtures" -- "$GITHUB_WORKSPACE/fixtures/golden"
+      - run: hirsel test . --all --frozen --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --grant 'Exec=fixtures/reference.hdata oracle' --exact hirsel.ai/testing@0/golden_laws/pinned_reference_and_denials --rerun

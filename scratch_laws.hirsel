@@ -7,64 +7,77 @@ fn only_sentinel(d: Dir) waits {
 }
 
 @test
-fn scoped_tree_and_failure_cleanup(parent: Dir) -> Result[(), String] waits {
-    result.unwrap(std.file.write(parent, "sentinel", b"outside"))
-    let got = scratch.with_dir(
-        parent,
-        fn(d: Dir) -> Result[String, String] waits {
-            scratch.write_tree(
-                d,
-                [
-                    scratch.File(path: "a/b/c", data: b"first"),
-                    scratch.File(path: "a/b/d", data: b"other"),
-                    scratch.File(path: "sentinel", data: b"inside"),
-                    scratch.File(path: "bin", data: b"\xff"),
-                ],
+fn scoped_tree_and_failure_cleanup(root: Dir) -> Result[(), String] waits {
+    scratch.with_dir(
+        root,
+        fn(parent: Dir) -> Result[(), String] waits {
+            result.unwrap(std.file.write(parent, "sentinel", b"outside"))
+            let got = scratch.with_dir(
+                parent,
+                fn(d: Dir) -> Result[String, String] waits {
+                    scratch.write_tree(
+                        d,
+                        [
+                            scratch.File(path: "a/b/c", data: b"first"),
+                            scratch.File(path: "a/b/d", data: b"other"),
+                            scratch.File(path: "sentinel", data: b"inside"),
+                            scratch.File(path: "bin", data: b"\xff"),
+                        ],
+                    )?
+                    assert.eq_str(scratch.read_text(d, "a/b/d")?, "other")
+                    assert.eq_str(scratch.read_text(d, "sentinel")?, "inside")
+                    assert.eq_str(
+                        assert.err(scratch.read_text(d, "bin")),
+                        "read bin: invalid UTF-8",
+                    )
+                    scratch.read_text(d, "a/b/c")
+                },
             )?
-            assert.eq_str(scratch.read_text(d, "a/b/d")?, "other")
-            assert.eq_str(scratch.read_text(d, "sentinel")?, "inside")
-            assert.eq_str(assert.err(scratch.read_text(d, "bin")), "read bin: invalid UTF-8")
-            scratch.read_text(d, "a/b/c")
-        },
-    )?
-    assert.eq_str(got, "first")
-    only_sentinel(parent)
-    let refused = scratch.with_dir(
-        parent,
-        fn(d: Dir) -> Result[(), String] waits {
-            scratch.write_tree(d, [scratch.File(path: "nested/file", data: b"temporary")])?
-            Error("body refused")
+            assert.eq_str(got, "first")
+            only_sentinel(parent)
+            let refused = scratch.with_dir(
+                parent,
+                fn(d: Dir) -> Result[(), String] waits {
+                    scratch.write_tree(d, [scratch.File(path: "nested/file", data: b"temporary")])?
+                    Error("body refused")
+                },
+            )
+            assert.eq_str(assert.err(take refused), "body refused")
+            only_sentinel(parent)
+            Ok(())
         },
     )
-    assert.eq_str(assert.err(take refused), "body refused")
-    only_sentinel(parent)
-    Ok(())
 }
 
 @test
-fn invalid_tree_writes_nothing(parent: Dir) -> Result[(), String] waits {
-    result.unwrap(std.file.write(parent, "sentinel", b"outside"))
+fn invalid_tree_writes_nothing(root: Dir) -> Result[(), String] waits {
     scratch.with_dir(
-        parent,
-        fn(d: Dir) -> Result[(), String] waits {
-            let rejected = scratch.write_tree(
-                d,
-                [
-                    scratch.File(path: "valid", data: b"no"),
-                    scratch.File(path: "../sentinel", data: b"bad"),
-                ],
-            )
-            assert.eq_str(assert.err(take rejected), "invalid fixture path: ../sentinel")
-            assert.eq_str(
-                assert.err(scratch.read_text(d, "/sentinel")),
-                "invalid fixture path: /sentinel",
-            )
-            let mut entries: List[std.dir.Entry] = list.new()
-            result.unwrap(std.dir.list(d, mut entries, None))
-            assert.len(entries, 0)
+        root,
+        fn(parent: Dir) -> Result[(), String] waits {
+            result.unwrap(std.file.write(parent, "sentinel", b"outside"))
+            scratch.with_dir(
+                parent,
+                fn(d: Dir) -> Result[(), String] waits {
+                    let rejected = scratch.write_tree(
+                        d,
+                        [
+                            scratch.File(path: "valid", data: b"no"),
+                            scratch.File(path: "../sentinel", data: b"bad"),
+                        ],
+                    )
+                    assert.eq_str(assert.err(take rejected), "invalid fixture path: ../sentinel")
+                    assert.eq_str(
+                        assert.err(scratch.read_text(d, "/sentinel")),
+                        "invalid fixture path: /sentinel",
+                    )
+                    let mut entries: List[std.dir.Entry] = list.new()
+                    result.unwrap(std.dir.list(d, mut entries, None))
+                    assert.len(entries, 0)
+                    Ok(())
+                },
+            )?
+            only_sentinel(parent)
             Ok(())
         },
-    )?
-    only_sentinel(parent)
-    Ok(())
+    )
 }

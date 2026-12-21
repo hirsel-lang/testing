@@ -164,11 +164,11 @@ pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome wait
         let content = string.as_bytes(blocks[written].content)
         match std.file.replace(t.dir, t.file, content) {
             Ok(()) => {},
-            Error(NotReplaced(_)) => {
+            Error(std.failure.Failure(primary: NotReplaced(_), ..)) => {
                 let path = target_path(into, blocks[written].name)
                 return Outcome(written, failure: Some(CannotWrite(path)))
             },
-            Error(Unsynced(_)) => {
+            Error(std.failure.Failure(primary: Unsynced(_), ..)) => {
                 let path = target_path(into, blocks[written].name)
                 return Outcome(written, failure: Some(WrittenUnsynced(path)))
             },

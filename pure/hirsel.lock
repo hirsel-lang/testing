@@ -1,7 +1,7 @@
 // hirsel.lock: written by hirsel; do not edit.
 pkg_v1.Lock(
     packages: [
-        ("hirsel.ai/testing/pure@0", LockRow(
+        ("hirsel.ai/testing_pure@0", LockRow(
             kind: Member(
                 version: "0.1.3",
                 dir: ".",

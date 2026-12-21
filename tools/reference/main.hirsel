@@ -1,0 +1,32 @@
+// Bind the reviewed policy to this checkout. Only a literal directory may vary.
+pub fn main(argv: Args, fixtures: Dir) -> Result[(), Exit] waits {
+    let Some(path) = args.get(argv, 0) else {
+        return Error(Exit(status: 2))
+    }
+    if args.len(argv) != 1
+        || !string.starts_with(path, "/")
+        || !string.ends_with(path, "/fixtures/golden") {
+        return Error(Exit(status: 2))
+    }
+    for ch in string.as_bytes(path) {
+        if !(
+            ch >= 65 && ch <= 90
+                || ch >= 97 && ch <= 122
+                || ch >= 48 && ch <= 57
+                || ch == 47
+                || ch == 95
+                || ch == 46
+                || ch == 45
+        ) {
+            return Error(Exit(status: 2))
+        }
+    }
+    let mut template = string.new()
+    result.unwrap(std.file.read_string_bounded(fixtures, mut template, "reference.hdata.in", 4096))
+    let Some((before, after)) = string.split_once(template, "@GOLDENS@") else {
+        return Error(Exit(status: 2))
+    }
+    let policy = "\(before)\(path)\(after)"
+    result.unwrap(std.file.write(fixtures, "reference.hdata", string.as_bytes(policy)))
+    Ok(())
+}

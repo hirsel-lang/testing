@@ -15,7 +15,9 @@ fn failure(body: scoped[view] fn()) -> String {
 
 fn diagnostic(expected: String, body: scoped[view] fn()) {
     let actual = failure(body)
-    assert(actual == expected, "expected \(std.show.text(expected)), got \(std.show.text(actual))")
+    if actual != expected {
+        fail("expected \(std.show.text(expected)), got \(std.show.text(actual))")
+    }
 }
 
 fn success() -> Result[u64, String] {

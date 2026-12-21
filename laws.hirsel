@@ -135,3 +135,70 @@ fn golden_blocks_round_trip() -> Result[(), String] {
     }
     Ok(())
 }
+
+// CPython Lib/test/test_math.py IsCloseTests (PSF-2.0, see fixtures).
+// Decimal and Fraction pairs use the binary64 inputs seen by math.isclose.
+@test
+fn pep485_isclose_vectors() -> Result[(), String] {
+    let inf = f(0x7ff0000000000000)
+    let nan = f(0x7ff8000000000000)
+    let identical: List[f64] = [2.0, 0.1e200, 1.123e-300, 12345.0, 345678.0, 1.0, -3.4, -1.0e-300]
+    for x in identical {
+        assert(close(x, x, 0.0, 0.0))
+    }
+    assert(close(0.0, -0.0, 0.0, 0.0))
+    let separated: List[
+        (f64, f64),
+    ] = [(1.0, 1.000000000000001), (0.99999999999999, 1.0), (1.0e200, 0.999999999999999e200)]
+    for (x, y) in separated {
+        assert(!close(x, y, 0.0, 0.0))
+    }
+    let eighth: List[
+        (f64, f64),
+    ] = [
+        (1.0e8, 100000001.0),
+        (-1.0e-8, -1.000000009e-8),
+        (1.12345678, 1.12345679),
+        (100000001.0, 100000000.0),
+        (123456789.0, 123456788.0),
+        (1.00000001, 1.0),
+        (1.00000001e-20, 1.0e-20),
+        (1.00000001e-100, 1.0e-100),
+        (1.00000001e20, 1.0e20),
+    ]
+    for (x, y) in eighth {
+        assert(close(x, y, 1.0e-8, 0.0))
+        assert(!close(x, y, 1.0e-9, 0.0))
+    }
+    let tiny: List[f64] = [1.0e-9, -1.0e-9, -1.0e-150]
+    for x in tiny {
+        assert(!close(x, 0.0, 0.9, 0.0))
+        assert(close(x, 0.0, 1.0e-9, 1.0e-8))
+    }
+    assert(close(inf, inf, 1.0e-9, 0.0))
+    assert(close(-inf, -inf, 1.0e-9, 0.0))
+    let never: List[
+        (f64, f64),
+    ] = [
+        (nan, nan),
+        (nan, 1.0e-100),
+        (1.0e-100, nan),
+        (inf, nan),
+        (nan, inf),
+        (inf, -inf),
+        (inf, 1.0),
+        (1.0, inf),
+        (inf, 1.0e308),
+        (1.0e308, inf),
+    ]
+    for (x, y) in never {
+        assert(!close(x, y, 1.0e-9, 0.999999999999999))
+    }
+    assert(close(9.0, 10.0, 0.1, 0.0))
+    assert(close(10.0, 9.0, 0.1, 0.0))
+    // F-precision overflow and the smallest positive f32 subnormal.
+    assert(!close(1.0e308, -1.0e308, 1.0, 0.0))
+    assert(testing.approx(float.from_bits32(1), 0.0, 0.0, float.from_bits32(1)))
+    assert(!testing.approx(float.from_bits32(2), 0.0, 0.0, float.from_bits32(1)))
+    Ok(())
+}
