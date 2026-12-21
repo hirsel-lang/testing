@@ -320,7 +320,7 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
         return Error("wrong packed root for \(name)")
     }
     let bound = ceiling(name)
-    let conditional = name == "verify" || name == "collections"
+    let conditional = name == "verify" || name == "collections" || name == "schema_codegen"
     let flexible = name == "parquet"
     let matched = match p.verdict {
         Pure => (bound == 0 && !conditional) || flexible,
@@ -414,6 +414,7 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
         let ok = match name {
             "collections" => row.name == "lru/with_get_mut" && a == CALLBACK && b == 0,
             "verify" => (a | b) == CALLBACK,
+            "schema_codegen" => a == CALLBACK && b == 0,
             "grpc" => !string.starts_with(row.name, "wire/"),
             "h2" => !pure_module(row.name),
             "proto" | "bitpack" | "unicode" => false,
