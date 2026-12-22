@@ -17,7 +17,7 @@ concurrency:
 
 jobs:
   laws:
-    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@3500792fc2e122c3dc8c1ab70f0dba36bc0d5c5f
+    uses: hirsel-lang/.github/.github/workflows/package-laws.yml@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
     with:
       paths: |-
         .
@@ -45,6 +45,47 @@ jobs:
         hirsel.ai/testing@0/golden_laws/golden_value_renders_pretty_json
         hirsel.ai/example_server@1/main/browser_modules_and_fonts
         hirsel.ai/example_server@1/main/decoded_path_components
+        hirsel.ai/testing@0/accept_laws/a_bad_destination_changes_nothing
+        hirsel.ai/testing@0/accept_laws/accepted_files_hold_the_new_values
+        hirsel.ai/testing@0/accept_laws/duplicate_names_must_agree
+        hirsel.ai/testing@0/accept_laws/malformed_reports_are_refused
+        hirsel.ai/testing@0/assert_laws/assertions_pass_and_extract_payloads
+        hirsel.ai/testing@0/assert_laws/binary_diagnostics
+        hirsel.ai/testing@0/assert_laws/cli_checks_status_and_each_stream
+        hirsel.ai/testing@0/assert_laws/float_thresholds
+        hirsel.ai/testing@0/assert_laws/invalid_bytes_cannot_pass_as_text
+        hirsel.ai/testing@0/assert_laws/string_diagnostics
+        hirsel.ai/testing@0/assert_laws/value_diagnostics
+        hirsel.ai/testing@0/diff/hex_window_holds_first_difference
+        hirsel.ai/testing@0/diff/myers_script_is_minimal_on_random_lines
+        hirsel.ai/testing@0/diff/text_diff_hunk
+        hirsel.ai/testing@0/laws/approx_follows_its_definition
+        hirsel.ai/testing@0/laws/each_reports_every_failing_row
+        hirsel.ai/testing@0/laws/golden_blocks_round_trip
+        hirsel.ai/testing@0/normalize_laws/line_endings_and_terminal_sequences
+        hirsel.ai/testing@0/normalize_laws/redact_valid_tokens_only
+        hirsel.ai/testing@0/normalize_laws/snapshot_is_stable
+        hirsel.ai/testing@0/scratch_laws/invalid_tree_writes_nothing
+        hirsel.ai/testing@0/scratch_laws/scoped_tree_and_failure_cleanup
+        hirsel.ai/testing@0/vectors_laws/deterministic_bytes
+        hirsel.ai/testing@0/vectors_laws/invalid_fixtures_report_the_source_line
+        hirsel.ai/testing@0/vectors_laws/records_and_pairs_preserve_order_and_empty_values
+        hirsel.ai/testing_pure@0/assert_laws/assertions_pass_and_extract_payloads
+        hirsel.ai/testing_pure@0/assert_laws/binary_diagnostics
+        hirsel.ai/testing_pure@0/assert_laws/cli_checks_status_and_each_stream
+        hirsel.ai/testing_pure@0/assert_laws/float_thresholds
+        hirsel.ai/testing_pure@0/assert_laws/invalid_bytes_cannot_pass_as_text
+        hirsel.ai/testing_pure@0/assert_laws/string_diagnostics
+        hirsel.ai/testing_pure@0/assert_laws/value_diagnostics
+        hirsel.ai/testing_pure@0/diff/hex_window_holds_first_difference
+        hirsel.ai/testing_pure@0/diff/myers_script_is_minimal_on_random_lines
+        hirsel.ai/testing_pure@0/diff/text_diff_hunk
+        hirsel.ai/testing_pure@0/normalize_laws/line_endings_and_terminal_sequences
+        hirsel.ai/testing_pure@0/normalize_laws/redact_valid_tokens_only
+        hirsel.ai/testing_pure@0/normalize_laws/snapshot_is_stable
+        hirsel.ai/testing_pure@0/vectors_laws/deterministic_bytes
+        hirsel.ai/testing_pure@0/vectors_laws/invalid_fixtures_report_the_source_line
+        hirsel.ai/testing_pure@0/vectors_laws/records_and_pairs_preserve_order_and_empty_values
       floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":27,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":16,"tools/consumer":3,"tools/serve":2}'
       corpus: |-
         . --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch
@@ -66,6 +107,47 @@ jobs:
         hirsel.ai/testing@0/golden_laws/golden_value_renders_pretty_json
         hirsel.ai/example_server@1/main/browser_modules_and_fonts
         hirsel.ai/example_server@1/main/decoded_path_components
+        hirsel.ai/testing@0/accept_laws/a_bad_destination_changes_nothing
+        hirsel.ai/testing@0/accept_laws/accepted_files_hold_the_new_values
+        hirsel.ai/testing@0/accept_laws/duplicate_names_must_agree
+        hirsel.ai/testing@0/accept_laws/malformed_reports_are_refused
+        hirsel.ai/testing@0/assert_laws/assertions_pass_and_extract_payloads
+        hirsel.ai/testing@0/assert_laws/binary_diagnostics
+        hirsel.ai/testing@0/assert_laws/cli_checks_status_and_each_stream
+        hirsel.ai/testing@0/assert_laws/float_thresholds
+        hirsel.ai/testing@0/assert_laws/invalid_bytes_cannot_pass_as_text
+        hirsel.ai/testing@0/assert_laws/string_diagnostics
+        hirsel.ai/testing@0/assert_laws/value_diagnostics
+        hirsel.ai/testing@0/diff/hex_window_holds_first_difference
+        hirsel.ai/testing@0/diff/myers_script_is_minimal_on_random_lines
+        hirsel.ai/testing@0/diff/text_diff_hunk
+        hirsel.ai/testing@0/laws/approx_follows_its_definition
+        hirsel.ai/testing@0/laws/each_reports_every_failing_row
+        hirsel.ai/testing@0/laws/golden_blocks_round_trip
+        hirsel.ai/testing@0/normalize_laws/line_endings_and_terminal_sequences
+        hirsel.ai/testing@0/normalize_laws/redact_valid_tokens_only
+        hirsel.ai/testing@0/normalize_laws/snapshot_is_stable
+        hirsel.ai/testing@0/scratch_laws/invalid_tree_writes_nothing
+        hirsel.ai/testing@0/scratch_laws/scoped_tree_and_failure_cleanup
+        hirsel.ai/testing@0/vectors_laws/deterministic_bytes
+        hirsel.ai/testing@0/vectors_laws/invalid_fixtures_report_the_source_line
+        hirsel.ai/testing@0/vectors_laws/records_and_pairs_preserve_order_and_empty_values
+        hirsel.ai/testing_pure@0/assert_laws/assertions_pass_and_extract_payloads
+        hirsel.ai/testing_pure@0/assert_laws/binary_diagnostics
+        hirsel.ai/testing_pure@0/assert_laws/cli_checks_status_and_each_stream
+        hirsel.ai/testing_pure@0/assert_laws/float_thresholds
+        hirsel.ai/testing_pure@0/assert_laws/invalid_bytes_cannot_pass_as_text
+        hirsel.ai/testing_pure@0/assert_laws/string_diagnostics
+        hirsel.ai/testing_pure@0/assert_laws/value_diagnostics
+        hirsel.ai/testing_pure@0/diff/hex_window_holds_first_difference
+        hirsel.ai/testing_pure@0/diff/myers_script_is_minimal_on_random_lines
+        hirsel.ai/testing_pure@0/diff/text_diff_hunk
+        hirsel.ai/testing_pure@0/normalize_laws/line_endings_and_terminal_sequences
+        hirsel.ai/testing_pure@0/normalize_laws/redact_valid_tokens_only
+        hirsel.ai/testing_pure@0/normalize_laws/snapshot_is_stable
+        hirsel.ai/testing_pure@0/vectors_laws/deterministic_bytes
+        hirsel.ai/testing_pure@0/vectors_laws/invalid_fixtures_report_the_source_line
+        hirsel.ai/testing_pure@0/vectors_laws/records_and_pairs_preserve_order_and_empty_values
       corpus-floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":27,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":16,"tools/consumer":3,"tools/serve":2}'
       checks: |
         hirsel compute parity pure --export hirsel.ai/testing_pure@0/parity/sweep --input ""
@@ -76,7 +158,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@3500792fc2e122c3dc8c1ab70f0dba36bc0d5c5f
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@de81aaf202f6e4f8bf4fd2fd3b3295b92bf8b273
       - working-directory: tools/reference
         run: hirsel build . --frozen --grant LaunchDir=fixtures -o reference
       - run: tools/reference/reference --hirsel-dir=fixtures "$GITHUB_WORKSPACE/fixtures" -- "$GITHUB_WORKSPACE/fixtures/golden"
