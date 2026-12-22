@@ -81,3 +81,25 @@ fn invalid_tree_writes_nothing(root: Dir) -> Result[(), String] waits {
         },
     )
 }
+
+/// The usual limit is 1,024 open files, so a tree may not hold a handle for each entry.
+@test
+fn a_tree_may_exceed_the_open_file_limit(root: Dir) -> Result[(), String] waits {
+    scratch.with_dir(
+        root,
+        fn(d: Dir) -> Result[(), String] waits {
+            let mut files: List[scratch.File] = list.new()
+            for i in 0u64 .. 1100 {
+                list.push(
+                    mut files,
+                    scratch.File(path: "a/b/\(i)", data: string.into_bytes("\(i)")),
+                )
+            }
+            scratch.write_tree(d, files)?
+            for i in 0u64 .. 1100 {
+                assert.eq_str(scratch.read_text(d, "a/b/\(i)")?, "\(i)")
+            }
+            Ok(())
+        },
+    )
+}

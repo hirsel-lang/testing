@@ -40,20 +40,17 @@ pub fn write_tree(dir: Dir, files: List[File]) -> Result[(), String] waits {
         }
     }
     for f in files {
-        let mut at = dir
+        // A Dir stays open until the program ends, so parents are reached by path.
         let mut start = 0u64
         while let Some(end) = string.find(f.path, start, "/") {
-            let part = string.slice(f.path, start, end)
-            match std.dir.create_dir(at, part) {
+            match std.dir.create_dir(dir, string.slice(f.path, 0, end)) {
                 Ok(()) => {},
                 Error(Exists) => {},
                 Error(e) => return Error("create parent of \(f.path): \(std.show.text(e))"),
             }
-            at = std.dir.narrow(at, part) ?=> |e| "open parent of \(f.path): \(std.show.text(e))"
             start = end + 1
         }
-        std.file.write(at, std.path.name(f.path), f.data)
-            ?=> |e| "write \(f.path): \(std.show.text(e))"
+        std.file.write(dir, f.path, f.data) ?=> |e| "write \(f.path): \(std.show.text(e))"
     }
     Ok(())
 }
