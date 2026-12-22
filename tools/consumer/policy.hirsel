@@ -239,7 +239,7 @@ fn packages(profile: String) -> List[String] {
         "bigint" => ["hirsel.ai/bigint@1"],
         "template" => ["hirsel.ai/template@1"],
         "snapshot" => ["hirsel.ai/snapshot@1"],
-        "llm" => ["hirsel.ai/llm@1"],
+        "llm" => ["hirsel.ai/llm@2"],
         "grpc" => ["hirsel.ai/grpc@1"],
         "h2" => ["hirsel.ai/h2@4"],
         "collections" => ["hirsel.ai/collections@1"],
