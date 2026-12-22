@@ -14,17 +14,9 @@ const OUTPUT: u64 = 64
 
 const CALLBACK: u64 = 128
 
-const STDERR: u64 = 256
-
-const CORES: u64 = 512
-
 const DRIVER: u64 = NET | CLOCK | TASKS
 
-const SERVER_DRIVER: u64 = DRIVER | STDERR
-
-const SERVER_SOCKET: u64 = SERVER_DRIVER | SECRET
-
-const SERVER: u64 = SERVER_SOCKET | CORES
+const SERVER: u64 = DRIVER | SECRET
 
 const CLIENT: u64 = CLOCK | NET | SECRET
 
@@ -40,9 +32,7 @@ fn mask(kinds: List[String]) -> u64 {
             "Stdin" => INPUT,
             "Stdout" => OUTPUT,
             "function" => CALLBACK,
-            "Stderr" => STDERR,
-            "Cores" => CORES,
-            _ => 1024,
+            _ => 256,
         }
         m = m | bit
     }
@@ -220,7 +210,6 @@ fn required(name: String) -> List[String] {
             "conn/serve",
             "conn/serve_connection",
             "conn/serve_connection_with_stop",
-            "conn/serve_socket",
             "conn/set_deadline",
             "conn/set_priority",
             "conn/share",
@@ -297,16 +286,16 @@ fn expected(name: String, export_name: String, listed: bool) -> u64 {
     }
     match name {
         "grpc" => match export_name {
-            "grpc/channel" => DRIVER,
-            "grpc/serve_connection" => SERVER_DRIVER,
+            "grpc/channel" | "grpc/serve_connection" => DRIVER,
             "grpc/serve" => SERVER,
             "grpc/close" => TASKS,
             _ => CLOCK,
         },
         "h2" => match export_name {
-            "conn/connect" | "conn/connect_cleartext" => DRIVER,
-            "conn/serve_connection" | "conn/serve_connection_with_stop" => SERVER_DRIVER,
-            "conn/serve_socket" => SERVER_SOCKET,
+            "conn/connect"
+                | "conn/connect_cleartext"
+                | "conn/serve_connection"
+                | "conn/serve_connection_with_stop" => DRIVER,
             "conn/serve" => SERVER,
             "conn/close" => TASKS,
             _ => 0,
