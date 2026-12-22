@@ -227,6 +227,7 @@ fn required(name: String) -> List[String] {
             "conn/stream_deadline",
             "conn/stream_id",
             "conn/stream_priority",
+            "conn/widen",
             "conn/write",
         ],
         _ => [],
