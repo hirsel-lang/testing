@@ -1,6 +1,6 @@
 # Loopback example server
 
-From this directory, build with Direct, then start the binary **in the built web directory**.
+From this directory, build with Hirsel, then start the binary **in the built web directory**.
 The read-only grant resolves at startup. The optional port defaults to 8787. Port 0
 asks the kernel to choose. The first stdout line gives the actual port.
 
