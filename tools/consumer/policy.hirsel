@@ -202,6 +202,7 @@ fn required(name: String) -> List[String] {
             "conn/connect",
             "conn/connect_cleartext",
             "conn/finish",
+            "conn/finish_with",
             "conn/next",
             "conn/open",
             "conn/options",
