@@ -14,17 +14,9 @@ const OUTPUT: u64 = 64
 
 const CALLBACK: u64 = 128
 
-const STDERR: u64 = 256
-
-const CORES: u64 = 512
-
 const DRIVER: u64 = NET | CLOCK | TASKS
 
-const SERVER_DRIVER: u64 = DRIVER | STDERR
-
-const SERVER_SOCKET: u64 = SERVER_DRIVER | SECRET
-
-const SERVER: u64 = SERVER_SOCKET | CORES
+const TLS_DRIVER: u64 = DRIVER | SECRET
 
 const CLIENT: u64 = CLOCK | NET | SECRET
 
@@ -40,8 +32,6 @@ fn mask(kinds: List[String]) -> u64 {
             "Stdin" => INPUT,
             "Stdout" => OUTPUT,
             "function" => CALLBACK,
-            "Stderr" => STDERR,
-            "Cores" => CORES,
             _ => 1024,
         }
         m = m | bit
@@ -195,7 +185,6 @@ fn required(name: String) -> List[String] {
             "grpc/open",
             "grpc/server_stream",
             "grpc/unary",
-            "grpc/serve",
             "grpc/serve_connection",
         ],
         "llm" => [
@@ -216,10 +205,12 @@ fn required(name: String) -> List[String] {
             "conn/next",
             "conn/open",
             "conn/options",
+            "conn/pool_drain",
+            "conn/pool_socket",
             "conn/respond",
-            "conn/serve",
             "conn/serve_connection",
             "conn/serve_connection_with_stop",
+            "conn/serve_pool",
             "conn/serve_socket",
             "conn/set_deadline",
             "conn/set_priority",
@@ -240,8 +231,8 @@ fn packages(profile: String) -> List[String] {
         "template" => ["hirsel.ai/template@1"],
         "snapshot" => ["hirsel.ai/snapshot@1"],
         "llm" => ["hirsel.ai/llm@2"],
-        "grpc" => ["hirsel.ai/grpc@1"],
-        "h2" => ["hirsel.ai/h2@4"],
+        "grpc" => ["hirsel.ai/grpc@2"],
+        "h2" => ["hirsel.ai/h2@5"],
         "collections" => ["hirsel.ai/collections@1"],
         "verify" => ["hirsel.ai/verify@1"],
         "graph" => ["hirsel.ai/graph@1"],
@@ -279,7 +270,7 @@ fn packages(profile: String) -> List[String] {
 
 fn ceiling(name: String) -> u64 {
     match name {
-        "grpc" | "h2" => SERVER,
+        "grpc" | "h2" => TLS_DRIVER,
         "llm" | "smtp" => CLIENT,
         "parquet" => TASKS,
         "snapshot" => DIR,
@@ -297,17 +288,16 @@ fn expected(name: String, export_name: String, listed: bool) -> u64 {
     }
     match name {
         "grpc" => match export_name {
-            "grpc/channel" => DRIVER,
-            "grpc/serve_connection" => SERVER_DRIVER,
-            "grpc/serve" => SERVER,
+            "grpc/channel" | "grpc/serve_connection" => DRIVER,
             "grpc/close" => TASKS,
             _ => CLOCK,
         },
         "h2" => match export_name {
-            "conn/connect" | "conn/connect_cleartext" => DRIVER,
-            "conn/serve_connection" | "conn/serve_connection_with_stop" => SERVER_DRIVER,
-            "conn/serve_socket" => SERVER_SOCKET,
-            "conn/serve" => SERVER,
+            "conn/connect"
+                | "conn/connect_cleartext"
+                | "conn/serve_connection"
+                | "conn/serve_connection_with_stop" => DRIVER,
+            "conn/serve_pool" | "conn/serve_socket" => TLS_DRIVER,
             "conn/close" => TASKS,
             _ => 0,
         },
