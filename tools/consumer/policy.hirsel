@@ -193,6 +193,7 @@ fn required(name: String) -> List[String] {
         "llm" => [
             "bedrock/sign",
             "live/complete",
+            "live/embed",
             "live/exchange",
             "live/stream",
             "live/stream_at",

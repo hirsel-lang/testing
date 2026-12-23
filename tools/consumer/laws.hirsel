@@ -77,6 +77,7 @@ fn llm_card(
     ] = [exported("bedrock/sign", take sign), exported("bedrock/build", take build)]
     for name in [
         "live/complete",
+        "live/embed",
         "live/exchange",
         "live/stream",
         "live/stream_at",
