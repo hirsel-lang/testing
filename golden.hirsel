@@ -86,8 +86,7 @@ pub fn value[T: codec](dir: Dir, out: Stdout, name: String, got: T) -> Result[()
         return Error(Unrenderable(name: string.from(name), reason: "the type has no JSON format"))
     }
     let mut compact = string.new()
-    let mut scratch: Bytes = list.new()
-    if let Error(_) = std.json.push_typed(mut compact, format, got, mut scratch) {
+    if let Error(_) = std.json.push_typed(mut compact, format, got) {
         return Error(Unrenderable(name: string.from(name), reason: "the value has no JSON form"))
     }
     let mut pretty = string.new()
