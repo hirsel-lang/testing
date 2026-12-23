@@ -19,18 +19,32 @@ fn records_and_pairs_preserve_order_and_empty_values() {
     assert.len(assert.ok(vectors.parse("# only\n  \n")), 0)
 }
 
+fn parse_err(source: String) -> String {
+    match vectors.parse(source) {
+        Error(take e) => take e,
+        Ok(records) => fail("expected Error, got Ok(\(list.len(records)) records)"),
+    }
+}
+
+fn pairs_err(source: String) -> String {
+    match vectors.pairs(source) {
+        Error(take e) => take e,
+        Ok(pairs) => fail("expected Error, got Ok(\(list.len(pairs)) pairs)"),
+    }
+}
+
 @test
 fn invalid_fixtures_report_the_source_line() {
-    assert.eq_str(assert.err(vectors.parse("a=00\n a = 01")), "line 2: duplicate key 'a'")
-    assert.eq_str(assert.err(vectors.parse("a=00\n\n = 01")), "line 3: invalid key")
-    assert.eq_str(assert.err(vectors.parse("bad name=12")), "line 1: invalid key")
-    assert.eq_str(assert.err(vectors.parse("# head\nbad")), "line 2: expected key = hex")
-    assert.eq_str(assert.err(vectors.parse("a=00\nb=0z")), "line 2, b: invalid hex digit at byte 1")
-    assert.eq_str(assert.err(vectors.parse("x=00 a")), "line 1, x: unpaired hex digit at byte 3")
+    assert.eq_str(parse_err("a=00\n a = 01"), "line 2: duplicate key 'a'")
+    assert.eq_str(parse_err("a=00\n\n = 01"), "line 3: invalid key")
+    assert.eq_str(parse_err("bad name=12"), "line 1: invalid key")
+    assert.eq_str(parse_err("# head\nbad"), "line 2: expected key = hex")
+    assert.eq_str(parse_err("a=00\nb=0z"), "line 2, b: invalid hex digit at byte 1")
+    assert.eq_str(parse_err("x=00 a"), "line 1, x: unpaired hex digit at byte 3")
     assert.eq_str(assert.err(vectors.hex("0 1")), "invalid hex digit at byte 1")
     assert.eq_str(assert.err(vectors.hex("é")), "invalid hex digit at byte 0")
-    assert.eq_str(assert.err(vectors.pairs("in=00\nout=11\n\nout=ff")), "line 4: missing 'in'")
-    assert.eq_str(assert.err(vectors.pairs("\nin=")), "line 2: missing 'out'")
+    assert.eq_str(pairs_err("in=00\nout=11\n\nout=ff"), "line 4: missing 'in'")
+    assert.eq_str(pairs_err("\nin="), "line 2: missing 'out'")
 }
 
 @test
