@@ -41,8 +41,48 @@ fn snapshot_card(take kinds: List[String]) -> receipt.Receipt {
     )
 }
 
+fn snappy_card(
+    row: String,
+    take grants: Option[List[String]],
+    take reached: List[String],
+) -> receipt.Receipt {
+    receipt.Receipt(
+        packages: [
+            receipt.Package(
+                id: "hirsel.ai/snappy@1",
+                root: "p",
+                verdict: Pure,
+                witnesses: [],
+                bindings: [receipt.Binding(row: clone(row), authority: take grants)],
+                reached: [
+                    exported("snappy/declared_length", []),
+                    exported("snappy/decode", take reached),
+                ],
+                carried: [],
+            ),
+        ],
+    )
+}
+
 @test
 fn exact_authority_per_export() -> Result[(), String] {
+    let via = "hirsel.ai/parquet@2: dependencies.snappy"
+    assert(
+        policy.check(snappy_card(via, None, []), "parquet", "")
+            == Error("missing package hirsel.ai/parquet@2"),
+    )
+    assert(
+        policy.check(snappy_card("consumer", None, []), "parquet", "")
+            == Error("wrong snappy binding"),
+    )
+    assert(
+        policy.check(snappy_card(via, Some(["Tasks"]), []), "parquet", "")
+            == Error("wrong snappy binding"),
+    )
+    assert(
+        policy.check(snappy_card(via, None, ["Tasks"]), "parquet", "")
+            == Error("wrong reached kinds for snappy/decode"),
+    )
     assert(policy.check(snapshot_card(["Dir"]), "snapshot", "") == Ok(()))
     assert(
         policy.check(snapshot_card(["Net"]), "snapshot", "")

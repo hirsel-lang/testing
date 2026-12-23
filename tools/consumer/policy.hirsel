@@ -63,6 +63,7 @@ fn modules(name: String) -> List[String] {
 
 fn required(name: String) -> List[String] {
     match name {
+        "snappy" => ["snappy/declared_length", "snappy/decode"],
         "collections" => ["heap/from_list", "radix/prefix_scan", "dlist/remove"],
         "proto" => [
             "proto/check_range",
@@ -241,7 +242,7 @@ fn packages(profile: String) -> List[String] {
         "crdt" => ["hirsel.ai/crdt@1"],
         "unicode" => ["hirsel.ai/unicode@1"],
         "decimal" => ["hirsel.ai/decimal@1"],
-        "parquet" => ["hirsel.ai/parquet@2"],
+        "parquet" => ["hirsel.ai/parquet@2", "hirsel.ai/bitpack@1", "hirsel.ai/snappy@1"],
         "statement" => ["hirsel.ai/statement@1"],
         "datastar" => ["hirsel.ai/datastar@3"],
         "smtp" => ["hirsel.ai/smtp@2", "hirsel.ai/mime@1"],
@@ -431,7 +432,7 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
             "source" => row.name == "lex/excerpt" && a == CALLBACK && b == 0,
             "grpc" => !string.starts_with(row.name, "wire/"),
             "h2" => !pure_module(row.name),
-            "proto" | "bitpack" | "unicode" => false,
+            "proto" | "bitpack" | "snappy" | "unicode" => false,
             "protoc_gen" => row.name == "main/main" && a == bound && b == 0,
             "parquet" => {
                 let allowed = CALLBACK | expected(name, row.name, true)
@@ -461,9 +462,7 @@ pub fn check(card: receipt.Receipt, profile: String, digest: String) -> Result[(
             if profile == "datastar" || profile == "grpc" || profile == "h2" || profile == "smtp" {
                 continue
             }
-            if profile != "parquet" || p.id != "hirsel.ai/bitpack@1" {
-                return Error("unexpected package \(p.id)")
-            }
+            return Error("unexpected package \(p.id)")
         }
         if profile == "proto" && p.id == "hirsel.ai/bitpack@1" {
             if list.len(p.bindings) != 1
@@ -477,6 +476,13 @@ pub fn check(card: receipt.Receipt, profile: String, digest: String) -> Result[(
         }
         let Some((name, _)) = string.split_once(tail, "@") else {
             return Error("missing package major")
+        }
+        if profile == "parquet" && (name == "snappy" || name == "bitpack") {
+            if list.len(p.bindings) != 1
+                || p.bindings[0].row != "hirsel.ai/parquet@2: dependencies.\(name)"
+                || p.bindings[0].authority != None {
+                return Error("wrong \(name) binding")
+            }
         }
         verify(p, name, digest)?
     }
