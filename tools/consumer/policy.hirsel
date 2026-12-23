@@ -186,6 +186,7 @@ fn required(name: String) -> List[String] {
             "grpc/server_stream",
             "grpc/unary",
             "grpc/serve_connection",
+            "grpc/handle",
         ],
         "llm" => [
             "live/complete",
@@ -270,7 +271,8 @@ fn packages(profile: String) -> List[String] {
 
 fn ceiling(name: String) -> u64 {
     match name {
-        "grpc" | "h2" => TLS_DRIVER,
+        "grpc" => DRIVER,
+        "h2" => TLS_DRIVER,
         "llm" | "smtp" => CLIENT,
         "parquet" => TASKS,
         "snapshot" => DIR,
