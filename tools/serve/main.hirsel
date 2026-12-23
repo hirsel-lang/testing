@@ -50,6 +50,7 @@ fn file(web: Dir, parts: List[String]) -> Result[std.http.Response, std.http.Han
             size,
             modified_ns,
             inode,
+            edits: InPlace,
             offset: 0,
             length: size,
         ),
