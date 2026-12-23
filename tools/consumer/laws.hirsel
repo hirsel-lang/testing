@@ -64,6 +64,64 @@ fn snappy_card(
     )
 }
 
+fn llm_card(
+    row: String,
+    take grants: Option[List[String]],
+    take signer: List[String],
+    take carried: List[String],
+    take sign: List[String],
+    take build: List[String],
+) -> receipt.Receipt {
+    let mut reached: List[
+        receipt.Reach,
+    ] = [exported("bedrock/sign", take sign), exported("bedrock/build", take build)]
+    for name in [
+        "live/complete",
+        "live/exchange",
+        "live/stream",
+        "live/stream_at",
+        "policy/complete",
+        "policy/stream",
+    ] {
+        list.push(mut reached, exported(name, ["Net", "Clock", "Secret"]))
+    }
+    for name in [
+        "llm/request",
+        "anthropic/build",
+        "openai_responses/build",
+        "openai_chat/build",
+        "gemini/build",
+        "wire/build",
+        "sap/parse",
+    ] {
+        list.push(mut reached, exported(name, []))
+    }
+    receipt.Receipt(
+        packages: [
+            receipt.Package(
+                id: "hirsel.ai/aws_sigv4@1",
+                root: "s",
+                verdict: Conditional,
+                witnesses: [],
+                bindings: [receipt.Binding(row: clone(row), authority: take grants)],
+                reached: [exported("aws_sigv4/sign", take signer)],
+                carried: [receipt.Carry(name: "aws_sigv4/sign", inputs: take carried, outputs: [])],
+            ),
+            receipt.Package(
+                id: "hirsel.ai/llm@2",
+                root: "p",
+                verdict: Kinds(["Net", "Clock", "Secret"]),
+                witnesses: ["Net", "Clock", "Secret"],
+                bindings: [
+                    receipt.Binding(row: "consumer", authority: Some(["Net", "Clock", "Secret"])),
+                ],
+                reached: take reached,
+                carried: [],
+            ),
+        ],
+    )
+}
+
 @test
 fn exact_authority_per_export() -> Result[(), String] {
     let via = "hirsel.ai/parquet@2: dependencies.snappy"
@@ -82,6 +140,38 @@ fn exact_authority_per_export() -> Result[(), String] {
     assert(
         policy.check(snappy_card(via, None, ["Tasks"]), "parquet", "")
             == Error("wrong reached kinds for snappy/decode"),
+    )
+    let sigv4 = "hirsel.ai/llm@2: dependencies.aws_sigv4"
+    let held: List[String] = ["Secret", "function"]
+    assert(
+        policy.check(llm_card(sigv4, None, [], clone(held), ["Secret"], []), "llm", "") == Ok(()),
+    )
+    assert(
+        policy.check(llm_card("consumer", None, [], clone(held), ["Secret"], []), "llm", "")
+            == Error("wrong aws_sigv4 binding"),
+    )
+    assert(
+        policy.check(llm_card(sigv4, Some(["Secret"]), [], clone(held), ["Secret"], []), "llm", "")
+            == Error("wrong aws_sigv4 binding"),
+    )
+    assert(
+        policy.check(llm_card(sigv4, None, ["Net"], clone(held), ["Secret"], []), "llm", "")
+            == Error("wrong reached kinds for aws_sigv4/sign"),
+    )
+    assert(
+        policy.check(llm_card(sigv4, None, [], ["Net"], ["Secret"], []), "llm", "")
+            == Error("unexpected carried authority in aws_sigv4/sign"),
+    )
+    let wrong: List[List[String]] = [["Net", "Secret"], []]
+    for sign in wrong {
+        assert(
+            policy.check(llm_card(sigv4, None, [], clone(held), clone(sign), []), "llm", "")
+                == Error("wrong reached kinds for bedrock/sign"),
+        )
+    }
+    assert(
+        policy.check(llm_card(sigv4, None, [], clone(held), ["Secret"], ["Secret"]), "llm", "")
+            == Error("wrong reached kinds for bedrock/build"),
     )
     assert(policy.check(snapshot_card(["Dir"]), "snapshot", "") == Ok(()))
     assert(

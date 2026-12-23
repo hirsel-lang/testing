@@ -50,6 +50,7 @@ fn modules(name: String) -> List[String] {
             "openai_responses",
             "openai_chat",
             "gemini",
+            "bedrock",
             "wire",
             "sap",
             "live",
@@ -190,6 +191,7 @@ fn required(name: String) -> List[String] {
             "grpc/handle",
         ],
         "llm" => [
+            "bedrock/sign",
             "live/complete",
             "live/exchange",
             "live/stream",
@@ -232,7 +234,7 @@ fn packages(profile: String) -> List[String] {
         "bigint" => ["hirsel.ai/bigint@1"],
         "template" => ["hirsel.ai/template@1"],
         "snapshot" => ["hirsel.ai/snapshot@1"],
-        "llm" => ["hirsel.ai/llm@2"],
+        "llm" => ["hirsel.ai/llm@2", "hirsel.ai/aws_sigv4@1"],
         "grpc" => ["hirsel.ai/grpc@2"],
         "h2" => ["hirsel.ai/h2@5"],
         "collections" => ["hirsel.ai/collections@1"],
@@ -311,6 +313,7 @@ fn expected(name: String, export_name: String, listed: bool) -> u64 {
             _ => 0,
         },
         "protoc_gen" if export_name == "main/main" => INPUT | OUTPUT,
+        "llm" if export_name == "bedrock/sign" => SECRET,
         "llm" => CLIENT,
         "snapshot" => DIR,
         _ => 0,
@@ -335,6 +338,7 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
         || name == "collections"
         || name == "schema_codegen"
         || name == "source"
+        || name == "aws_sigv4"
     let flexible = name == "parquet"
     let matched = match p.verdict {
         Pure => (bound == 0 && !conditional) || flexible,
@@ -398,7 +402,7 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
         }
         let wanted = expected(name, r.name, listed)
         let actual = mask(r.kinds)
-        let subset = name == "llm" || flexible
+        let subset = (name == "llm" && r.name != "bedrock/sign") || flexible
         if actual != wanted && (!subset || actual & wanted != actual) {
             return Error("wrong reached kinds for \(r.name)")
         }
@@ -432,6 +436,7 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
             "source" => row.name == "lex/excerpt" && a == CALLBACK && b == 0,
             "grpc" => !string.starts_with(row.name, "wire/"),
             "h2" => !pure_module(row.name),
+            "aws_sigv4" => (a | b) & (SECRET | CALLBACK) == (a | b),
             "proto" | "bitpack" | "snappy" | "unicode" => false,
             "protoc_gen" => row.name == "main/main" && a == bound && b == 0,
             "parquet" => {
@@ -482,6 +487,13 @@ pub fn check(card: receipt.Receipt, profile: String, digest: String) -> Result[(
                 || p.bindings[0].row != "hirsel.ai/parquet@2: dependencies.\(name)"
                 || p.bindings[0].authority != None {
                 return Error("wrong \(name) binding")
+            }
+        }
+        if profile == "llm" && name == "aws_sigv4" {
+            if list.len(p.bindings) != 1
+                || p.bindings[0].row != "hirsel.ai/llm@2: dependencies.aws_sigv4"
+                || p.bindings[0].authority != None {
+                return Error("wrong aws_sigv4 binding")
             }
         }
         verify(p, name, digest)?
