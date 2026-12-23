@@ -267,7 +267,7 @@ fn packages(profile: String) -> List[String] {
             "hirsel.ai/jsonl@1",
             "hirsel.ai/plist@1",
             "hirsel.ai/schema_codegen@1",
-            "hirsel.ai/xml@1",
+            "hirsel.ai/xml@2",
         ],
         _ => [],
     }
