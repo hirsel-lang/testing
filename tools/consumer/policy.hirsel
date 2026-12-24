@@ -342,7 +342,9 @@ fn verify(p: receipt.Package, name: String) -> Result[(), String] {
     let matched = match p.verdict {
         Pure => (bound == 0 && !conditional) || flexible,
         Conditional => conditional || flexible,
-        Kinds(ks) => !conditional && (mask(ks) == bound || (flexible && list.is_empty(ks))),
+        Kinds(
+            ks,
+        ) => !conditional && ((bound != 0 && mask(ks) == bound) || (flexible && list.is_empty(ks))),
     }
     if !matched || mask(p.witnesses) & bound != mask(p.witnesses) {
         return Error("unexpected verdict or witness for \(name)")
@@ -472,6 +474,11 @@ pub fn check(card: receipt.Receipt, profile: String, packed: List[Packed]) -> Re
             return Error("the consumer does not bind \(archive.id)")
         }
     }
+    closure(card, profile)
+}
+
+/// Check the audited packages against the library's policy, without the archives.
+pkg fn closure(card: receipt.Receipt, profile: String) -> Result[(), String] {
     let wanted = packages(profile)
     if list.is_empty(wanted) {
         return Error("unknown authority policy \(profile)")

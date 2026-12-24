@@ -259,3 +259,125 @@ fn invalid_receipts_cannot_pass_as_empty_or_pure() -> Result[(), String] {
     assert(d.reason == "duplicate key")
     Ok(())
 }
+
+const PURE_ROW: String =
+    "{\"bindings\":[{\"authority\":[],\"row\":\"consumer: dependencies.decimal\"}],\"card\":{\"carried\":{},\"reached\":{\"decimal/add\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}},\"decimal/parse\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}}},\"verdict\":\"pure\",\"witness\":{}},\"id\":\"hirsel.ai/decimal@1\",\"root\":\"p\"}"
+
+fn pure_audit() -> String {
+    "{\"v\":2,\"command\":\"audit\",\"exit\":0,\"exit_class\":\"ok\",\"result\":{\"packages\":[\(PURE_ROW)]},\"error\":null}"
+}
+
+/// Replaces the one occurrence of `from`, so a changed fixture cannot leave a case unchanged.
+fn swap(s: String, from: String, to: String) -> String {
+    let Some((before, after)) = string.split_once(s, from) else {
+        fail("the text to replace is absent: \(from)")
+    }
+    if string.contains(after, from) {
+        fail("the text to replace occurs twice: \(from)")
+    }
+    "\(before)\(to)\(after)"
+}
+
+@test
+fn a_pure_library_reaches_nothing() -> Result[(), String] {
+    let Ok(good) = receipt.read(pure_audit()) else {
+        fail("refused a pure audit")
+    }
+    assert(policy.check(good, "decimal", of("hirsel.ai/decimal@1", "p")) == Ok(()))
+    for (
+        from,
+        to,
+        why,
+    ) in [
+        (PURE_ROW, "", "missing package hirsel.ai/decimal@1"),
+        (PURE_ROW, "\(PURE_ROW),\(PURE_ROW)", "duplicate binding hirsel.ai/decimal@1"),
+        ("hirsel.ai/decimal@1", "hirsel.ai/decimal@2", "unexpected package hirsel.ai/decimal@2"),
+        (
+            "\"verdict\":\"pure\"",
+            "\"verdict\":[\"Net\"]",
+            "unexpected verdict or witness for decimal",
+        ),
+        ("\"verdict\":\"pure\"", "\"verdict\":[]", "unexpected verdict or witness for decimal"),
+        (
+            "\"decimal/add\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}},\"decimal/parse\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}}",
+            "",
+            "missing exports for decimal",
+        ),
+        (
+            "\"decimal/add\":{\"contained\":[],\"kinds\":[]",
+            "\"decimal/add\":{\"contained\":[],\"kinds\":[\"Clock\"]",
+            "wrong reached kinds for decimal/add",
+        ),
+        (
+            "\"unresolved\":null,\"witness\":{}}}",
+            "\"unresolved\":\"dynamic\",\"witness\":{}}}",
+            "unresolved or indirect authority in decimal/parse",
+        ),
+        (
+            "\"decimal/add\":{\"contained\":[],\"kinds\":[]",
+            "\"decimal/add\":{\"contained\":[\"Net\"],\"kinds\":[]",
+            "unresolved or indirect authority in decimal/add",
+        ),
+        (
+            "\"provided\":[],\"unresolved\":null,\"witness\":{}},",
+            "\"provided\":[{}],\"unresolved\":null,\"witness\":{}},",
+            "unresolved or indirect authority in decimal/add",
+        ),
+    ] {
+        let Ok(card) = receipt.read(swap(pure_audit(), from, to)) else {
+            fail("the reader refused \(to)")
+        }
+        assert(policy.closure(card, "decimal") == Error(string.from(why)))
+    }
+    Ok(())
+}
+
+@test
+fn a_malformed_audit_is_refused_where_it_is_wrong() -> Result[(), String] {
+    for (
+        from,
+        to,
+        at,
+    ) in [
+        ("\"v\":2", "\"v\":3", "/v"),
+        ("\"v\":2", "\"v\":\"2\"", "/v"),
+        ("\"command\":\"audit\"", "\"command\":\"check\"", "/command"),
+        ("\"exit\":0", "\"exit\":2", "/exit"),
+        ("\"exit_class\":\"ok\"", "\"exit_class\":\"invalid\"", "/exit_class"),
+        (",\"exit_class\":\"ok\"", "", "/exit_class"),
+        ("\"error\":null", "\"error\":{\"code\":\"invalid_input\"}", "/error"),
+        (",\"error\":null", "", "/error"),
+        ("\"result\":{", "\"results\":{", "/result"),
+        ("\"packages\":[", "\"package\":[", "/result/packages"),
+        ("\"v\":2", "\"v\":2,\"v\":2", ""),
+        ("\"decimal/parse\"", "\"decimal/add\"", "/result/packages/0/card/reached"),
+        (
+            "\"decimal/add\":{\"contained\":[],\"kinds\":[]",
+            "\"decimal/add\":{\"contained\":[],\"kinds\":\"Net\"",
+            "/result/packages/0/card/reached/decimal/add/kinds",
+        ),
+        (
+            "\"decimal/add\":{\"contained\":[]",
+            "\"decimal/add\":{\"contained\":{}",
+            "/result/packages/0/card/reached/decimal/add/contained",
+        ),
+        (
+            "\"unresolved\":null,\"witness\":{}}}",
+            "\"witness\":{}}}",
+            "/result/packages/0/card/reached/decimal/parse/unresolved",
+        ),
+        ("\"verdict\":\"pure\"", "\"verdict\":4", "/result/packages/0/card/verdict"),
+        ("\"verdict\":\"pure\"", "\"verdict\":\"impure\"", "/result/packages/0/card/verdict"),
+        ("\"id\":\"hirsel.ai/decimal@1\",", "", "/result/packages/0/id"),
+        ("\"error\":null}", "\"error\":null} x", ""),
+        ("\"error\":null}", "\"error\":null", ""),
+    ] {
+        let Error(e) = receipt.read(swap(pure_audit(), from, to)) else {
+            fail("read \(to)")
+        }
+        if e.at != at {
+            fail("\(to) was refused at \(e.at)")
+        }
+    }
+    Ok(())
+}

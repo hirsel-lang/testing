@@ -36,6 +36,8 @@ jobs:
         tools/serve
       required: |-
         hirsel.ai/testing@0/laws/pep485_isclose_vectors
+        hirsel.ai/consumer_check@1/main/a_malformed_audit_is_refused_where_it_is_wrong
+        hirsel.ai/consumer_check@1/main/a_pure_library_reaches_nothing
         hirsel.ai/consumer_check@1/main/exact_authority_per_export
         hirsel.ai/consumer_check@1/main/invalid_receipts_cannot_pass_as_empty_or_pure
         hirsel.ai/consumer_check@1/main/pack_header_and_refusals
@@ -89,7 +91,7 @@ jobs:
         hirsel.ai/testing_pure@0/vectors_laws/deterministic_bytes
         hirsel.ai/testing_pure@0/vectors_laws/invalid_fixtures_report_the_source_line
         hirsel.ai/testing_pure@0/vectors_laws/records_and_pairs_preserve_order_and_empty_values
-      floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":28,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":16,"tools/consumer":3,"tools/serve":2}'
+      floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":28,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":16,"tools/consumer":5,"tools/serve":2}'
       corpus: |-
         . --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch
         . --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component
@@ -99,6 +101,8 @@ jobs:
         tools/serve
       corpus-required: |-
         hirsel.ai/testing@0/laws/pep485_isclose_vectors
+        hirsel.ai/consumer_check@1/main/a_malformed_audit_is_refused_where_it_is_wrong
+        hirsel.ai/consumer_check@1/main/a_pure_library_reaches_nothing
         hirsel.ai/consumer_check@1/main/exact_authority_per_export
         hirsel.ai/consumer_check@1/main/invalid_receipts_cannot_pass_as_empty_or_pure
         hirsel.ai/consumer_check@1/main/pack_header_and_refusals
@@ -152,7 +156,7 @@ jobs:
         hirsel.ai/testing_pure@0/vectors_laws/deterministic_bytes
         hirsel.ai/testing_pure@0/vectors_laws/invalid_fixtures_report_the_source_line
         hirsel.ai/testing_pure@0/vectors_laws/records_and_pairs_preserve_order_and_empty_values
-      corpus-floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":28,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":16,"tools/consumer":3,"tools/serve":2}'
+      corpus-floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":28,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":16,"tools/consumer":5,"tools/serve":2}'
       checks: |
         hirsel compute parity pure --export hirsel.ai/testing_pure@0/parity/sweep --input ""
   reference:
