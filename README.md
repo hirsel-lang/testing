@@ -276,6 +276,11 @@ bytes differ at offset 18 (0x12); left has 40 bytes, right has 41
                   ^^
 ```
 
+## Testing a packed library
+
+A library's CI packs it, adds the archive to a consumer outside the checkout, then builds, runs and
+audits that consumer. [The consumer tool](tools/consumer/README.md) has the commands and checks the result.
+
 ## Laws
 
 Run the test lines in .github/workflows/laws.yml from the root with

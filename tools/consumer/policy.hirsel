@@ -330,10 +330,8 @@ fn pure_module(export_name: String) -> bool {
     false
 }
 
-fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String] {
-    if digest != "" && digest != p.root {
-        return Error("wrong packed root for \(name)")
-    }
+fn verify(p: receipt.Package, name: String) -> Result[(), String] {
+    let strict = name == "collections" || name == "graph" || name == "verify"
     let bound = ceiling(name)
     let conditional = name == "verify"
         || name == "collections"
@@ -358,11 +356,11 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
             }
         }
     }
-    if (digest != "" || name == "grpc" || name == "h2" || name == "proto" || name == "protoc_gen")
+    if (strict || name == "grpc" || name == "h2" || name == "proto" || name == "protoc_gen")
         && explicit != 1 {
         return Error("missing or duplicate consumer binding for \(name)")
     }
-    if (digest != "" || name == "grpc" || name == "h2") && list.len(p.bindings) != 1 {
+    if (strict || name == "grpc" || name == "h2") && list.len(p.bindings) != 1 {
         return Error("extra consumer binding for \(name)")
     }
     let exports = required(name)
@@ -407,10 +405,7 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
         if actual != wanted && (!subset || actual & wanted != actual) {
             return Error("wrong reached kinds for \(r.name)")
         }
-        if r.contained != 0
-            || r.provided != 0
-            || r.unresolved
-            || (digest != "" && r.operations != 0) {
+        if r.contained != 0 || r.provided != 0 || r.unresolved || (strict && r.operations != 0) {
             return Error("unresolved or indirect authority in \(r.name)")
         }
         if actual == 0 {
@@ -453,7 +448,30 @@ fn verify(p: receipt.Package, name: String, digest: String) -> Result[(), String
     Ok(())
 }
 
-pub fn check(card: receipt.Receipt, profile: String, digest: String) -> Result[(), String] {
+/// One archive `hirsel pack` wrote for the consumer.
+pub type Packed {
+    id: String,
+    root: String
+}
+
+pub fn check(card: receipt.Receipt, profile: String, packed: List[Packed]) -> Result[(), String] {
+    if list.is_empty(packed) {
+        return Error("no packed archive")
+    }
+    for archive in packed {
+        let mut used = false
+        for p in card.packages {
+            if p.id == archive.id {
+                if p.root != archive.root {
+                    return Error("wrong packed root for \(archive.id)")
+                }
+                used = true
+            }
+        }
+        if !used {
+            return Error("the consumer does not bind \(archive.id)")
+        }
+    }
     let wanted = packages(profile)
     if list.is_empty(wanted) {
         return Error("unknown authority policy \(profile)")
@@ -497,7 +515,7 @@ pub fn check(card: receipt.Receipt, profile: String, digest: String) -> Result[(
                 return Error("wrong aws_sigv4 binding")
             }
         }
-        verify(p, name, digest)?
+        verify(p, name)?
     }
     for id in wanted {
         if !map.contains(seen, id) {

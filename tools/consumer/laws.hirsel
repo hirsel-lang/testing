@@ -1,12 +1,29 @@
 @test
 fn pack_header_and_refusals() -> Result[(), String] {
     let hash = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
-    assert(root("p@1 1.0.0 \(hash)\ndep@1 1.0.0 bad\n") == Ok(clone(hash)))
-    assert(root("p@1 1.0.0 sha256:0000") == Error("noncanonical digest"))
-    assert(root("p@1 1.0.0 sha256:zz") == Error("invalid digest"))
-    assert(substitute("x@A_ROOT@y", "A", hash) == Ok("x\(hash)y"))
-    assert(substitute("x@B_ROOT@y", "A", hash) == Error("absent @A_ROOT@"))
+    let line = "hirsel.ai/p@1 1.0.0 \(hash)"
+    let Ok(two) = archives("\(line)\nhirsel.ai/dep@1 1.0.0 \(hash)\n") else {
+        fail("refused two archives")
+    }
+    assert(list.len(two) == 2 && two[1].id == "hirsel.ai/dep@1" && two[1].root == hash)
+    for (
+        output,
+        why,
+    ) in [
+        ("", "empty pack output"),
+        ("\(line)\np@1 1.0.0 sha256:0000\n", "noncanonical digest"),
+        ("p@1 1.0.0 sha256:zz\n", "invalid digest"),
+    ] {
+        let Error(e) = archives(output) else {
+            fail("accepted \(output)")
+        }
+        assert(e == why)
+    }
     Ok(())
+}
+
+fn of(id: String, root: String) -> List[policy.Packed] {
+    [policy.Packed(id: string.from(id), root: string.from(root))]
 }
 
 fn exported(name: String, take kinds: List[String]) -> receipt.Reach {
@@ -127,66 +144,106 @@ fn llm_card(
 fn exact_authority_per_export() -> Result[(), String] {
     let via = "hirsel.ai/parquet@2: dependencies.snappy"
     assert(
-        policy.check(snappy_card(via, None, []), "parquet", "")
+        policy.check(snappy_card(via, None, []), "parquet", of("hirsel.ai/snappy@1", "p"))
             == Error("missing package hirsel.ai/parquet@2"),
     )
     assert(
-        policy.check(snappy_card("consumer", None, []), "parquet", "")
+        policy.check(snappy_card("consumer", None, []), "parquet", of("hirsel.ai/snappy@1", "p"))
             == Error("wrong snappy binding"),
     )
     assert(
-        policy.check(snappy_card(via, Some(["Tasks"]), []), "parquet", "")
+        policy.check(
+            snappy_card(via, Some(["Tasks"]), []),
+            "parquet",
+            of("hirsel.ai/snappy@1", "p"),
+        )
             == Error("wrong snappy binding"),
     )
     assert(
-        policy.check(snappy_card(via, None, ["Tasks"]), "parquet", "")
+        policy.check(snappy_card(via, None, ["Tasks"]), "parquet", of("hirsel.ai/snappy@1", "p"))
             == Error("wrong reached kinds for snappy/decode"),
     )
     let sigv4 = "hirsel.ai/llm@2: dependencies.aws_sigv4"
     let held: List[String] = ["Secret", "function"]
     assert(
-        policy.check(llm_card(sigv4, None, [], clone(held), ["Secret"], []), "llm", "") == Ok(()),
+        policy.check(
+            llm_card(sigv4, None, [], clone(held), ["Secret"], []),
+            "llm",
+            of("hirsel.ai/llm@2", "p"),
+        )
+            == Ok(()),
     )
     assert(
-        policy.check(llm_card("consumer", None, [], clone(held), ["Secret"], []), "llm", "")
+        policy.check(
+            llm_card("consumer", None, [], clone(held), ["Secret"], []),
+            "llm",
+            of("hirsel.ai/llm@2", "p"),
+        )
             == Error("wrong aws_sigv4 binding"),
     )
     assert(
-        policy.check(llm_card(sigv4, Some(["Secret"]), [], clone(held), ["Secret"], []), "llm", "")
+        policy.check(
+            llm_card(sigv4, Some(["Secret"]), [], clone(held), ["Secret"], []),
+            "llm",
+            of("hirsel.ai/llm@2", "p"),
+        )
             == Error("wrong aws_sigv4 binding"),
     )
     assert(
-        policy.check(llm_card(sigv4, None, ["Net"], clone(held), ["Secret"], []), "llm", "")
+        policy.check(
+            llm_card(sigv4, None, ["Net"], clone(held), ["Secret"], []),
+            "llm",
+            of("hirsel.ai/llm@2", "p"),
+        )
             == Error("wrong reached kinds for aws_sigv4/sign"),
     )
     assert(
-        policy.check(llm_card(sigv4, None, [], ["Net"], ["Secret"], []), "llm", "")
+        policy.check(
+            llm_card(sigv4, None, [], ["Net"], ["Secret"], []),
+            "llm",
+            of("hirsel.ai/llm@2", "p"),
+        )
             == Error("unexpected carried authority in aws_sigv4/sign"),
     )
     let wrong: List[List[String]] = [["Net", "Secret"], []]
     for sign in wrong {
         assert(
-            policy.check(llm_card(sigv4, None, [], clone(held), clone(sign), []), "llm", "")
+            policy.check(
+                llm_card(sigv4, None, [], clone(held), clone(sign), []),
+                "llm",
+                of("hirsel.ai/llm@2", "p"),
+            )
                 == Error("wrong reached kinds for bedrock/sign"),
         )
     }
     assert(
-        policy.check(llm_card(sigv4, None, [], clone(held), ["Secret"], ["Secret"]), "llm", "")
+        policy.check(
+            llm_card(sigv4, None, [], clone(held), ["Secret"], ["Secret"]),
+            "llm",
+            of("hirsel.ai/llm@2", "p"),
+        )
             == Error("wrong reached kinds for bedrock/build"),
     )
-    assert(policy.check(snapshot_card(["Dir"]), "snapshot", "") == Ok(()))
     assert(
-        policy.check(snapshot_card(["Net"]), "snapshot", "")
+        policy.check(snapshot_card(["Dir"]), "snapshot", of("hirsel.ai/snapshot@1", "p")) == Ok(()),
+    )
+    assert(
+        policy.check(snapshot_card(["Net"]), "snapshot", of("hirsel.ai/snapshot@1", "p"))
             == Error("wrong reached kinds for snapshot/accept"),
     )
     assert(
-        policy.check(snapshot_card([]), "snapshot", "")
+        policy.check(snapshot_card([]), "snapshot", of("hirsel.ai/snapshot@1", "p"))
             == Error("wrong reached kinds for snapshot/accept"),
     )
     assert(
-        policy.check(snapshot_card(["Dir"]), "snapshot", "q")
-            == Error("wrong packed root for snapshot"),
+        policy.check(snapshot_card(["Dir"]), "snapshot", of("hirsel.ai/snapshot@1", "q"))
+            == Error("wrong packed root for hirsel.ai/snapshot@1"),
     )
+    assert(
+        policy.check(snapshot_card(["Dir"]), "snapshot", of("hirsel.ai/snappy@1", "p"))
+            == Error("the consumer does not bind hirsel.ai/snappy@1"),
+    )
+    assert(policy.check(snapshot_card(["Dir"]), "snapshot", []) == Error("no packed archive"))
     Ok(())
 }
 
