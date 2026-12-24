@@ -16,7 +16,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
-      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@79bf030ff07a72d66a5e2ed36da9f0a12d001a9c
+      - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
           seed: bootstrap-f6e2ac89
           sha256: 2f310795e2eb3fce91500b24ed748910ea4832680ce69d81d5a9fe9891bf8eb1
@@ -30,7 +30,7 @@ jobs:
           hirsel test . --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --filter /golden_laws/golden_
           hirsel test . --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --grant 'Exec=fixtures/reference.hdata oracle' --exact hirsel.ai/testing@0/golden_laws/pinned_reference_and_denials
       - id: oidc
-        uses: hirsel-lang/.github/.github/actions/oidc-token-command@79bf030ff07a72d66a5e2ed36da9f0a12d001a9c
+        uses: hirsel-lang/.github/.github/actions/oidc-token-command@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
           environment: release
       - name: Publish the release
