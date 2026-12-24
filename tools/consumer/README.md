@@ -19,8 +19,9 @@ hirsel run ci-testing/tools/consumer --frozen --dir consumer -- snapshot
 
 `add` writes the archive's root into the manifest and the lock. Any command that reads the archive
 refuses one with another root. `--allow` is the authority the consumer grants, left out for a pure
-library, and `--as` sets an alias. Add several archives one after another, and append each `pack`
-output to `packed.txt`.
+library, and `--as` sets an alias. Append the output of every `pack` to
+`packed.txt`. `add` checks the consumer, so name archives that its source uses together in one
+command. `--allow` applies to every archive in that command.
 
 The last command takes the library's name. It fails unless the audit covers every archive in
 `packed.txt` with the root `pack` reported, and reaches the exports and exactly the authority that
@@ -28,7 +29,7 @@ The last command takes the library's name. It fails unless the audit covers ever
 audit and unresolved authority fail too.
 
 Pass `--package-store` to `pack`, `add`, `build` and `audit` if the repository vendors its
-dependencies.
+dependencies. If it has Git dependencies and doesn't, run `hirsel fetch source --locked` first.
 
 A benchmark or an example that doesn't test the archive needs none of this. Make it a member of the
 repository's root workspace with a `Path` dependency on the library.
