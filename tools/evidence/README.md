@@ -60,15 +60,29 @@ snapshot, without a filesystem capability, process, or additional Store.
 Applications can also supply two typed inputs directly to
 `evidence.compare_inputs` when they already own their declarations elsewhere.
 
-The [Place law](place/laws.hirsel) uses a Runner Directory session with real
-transaction and query registration. It saves a draft, rejects a conflicting
-revision and rolls back a write after both halves were visible inside the
-transaction. It then saves the replacement and compares editions on that same
-session. Run it from this directory without deploying a service.
+## Prepare a draft update
+
+The development Place accepts writes from issuer 2 with subject `dev`.
+Use `save` for initialization and direct edits. For an existing draft,
+pass an existing Store shared capture and an edit with its exact expected
+ref to `prepare_snapshot` in a caller Unit. Each Unit pins the same version
+independently. The worker bounds file preparation at 64 MiB and a billion
+steps. A prepared update must change the test source.
+
+Submit the returned `PreparedSave` to the registered `save_prepared` entry.
+Head checks the caller and draft ref, verifies the source digest and the
+old and new directory rows for the named path, and commits the edition and
+intent together. A proof carries both directory encodings at each changed
+level, so wide directories can hit the call budget. Use a fresh capture
+and a new call position if you choose to retry `StaleRef`. Replaying an
+already answered position returns the stored answer.
+
+The [Place laws](place/laws.hirsel) exercise direct edits, concurrent
+preparation, refusal and recovery through a Runner Directory session and
+the registered Head. Run them from this directory.
 
 ```sh
-hirsel test place --all --exact local/evidence_place@0/place/one_store \
-  --grant Fs --grant Clock --grant Random --grant Tasks
+hirsel test place --release --all --grant Fs --grant Clock --grant Random --grant Tasks --grant Telemetry --grant Stdout
 ```
 
 ## Read an existing file-based project

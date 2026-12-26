@@ -10,7 +10,7 @@ pub fn schema(mut d: store.Declare) -> Result[Tables, store.Error] {
     Ok(Tables(writer: take writer, access: take access, intent: evidence.declare_schema(mut d)?))
 }
 
-pub type Edit: codec {
+pub type Edit: codec + cross {
     project: String,
     expected: Option[codebase.Ref],
     source: String,
@@ -78,6 +78,15 @@ fn save_edit(mut tx: store.Tx, t: Tables, edit: Edit) -> Result[codebase.Ref, co
     let Saved(saved) = codebase.edit_change(mut tx, t.writer, request, limits)? else {
         return Error(Failed("stale draft"))
     }
+    record_save(mut tx, t, edit, saved)
+}
+
+fn record_save(
+    mut tx: store.Tx,
+    t: Tables,
+    edit: Edit,
+    saved: codebase.Ref,
+) -> Result[codebase.Ref, codebase.Error] {
     evidence.record(
         mut tx,
         t.access,
@@ -104,10 +113,116 @@ fn reason(e: codebase.Error) -> String {
 pub fn save(
     mut tx: store.Tx,
     t: Tables,
-    _caller: runner.Caller,
+    caller: runner.Caller,
     take edit: Edit,
 ) -> Result[codebase.Ref, String] {
+    if !developer(caller) {
+        return Error("denied")
+    }
     Ok(save_edit(mut tx, t, edit) ?=> |why| reason(why))
+}
+
+fn developer(caller: runner.Caller) -> bool {
+    caller.issuer == 2 && caller.subject == b"dev"
+}
+
+pub type PreparedSave: codec + cross {
+    edit: Edit,
+    patch: codebase.FilePatch,
+}
+
+pub type SaveError: codec + key + cross = Denied | StaleRef(codebase.Ref) | Invalid(String)
+
+fn refusal(why: codebase.Error) -> SaveError {
+    match why {
+        StaleRef(current: now) => StaleRef(now),
+        _ => Invalid(reason(why)),
+    }
+}
+
+pub fn prepare_save(
+    tx: store.Tx,
+    access: codebase.Reads,
+    edit: Edit,
+) -> Result[PreparedSave, codebase.Error] {
+    let Some(expected) = edit.expected else {
+        return Error(Failed("use save for the first edition"))
+    }
+    let tip = codebase.read_change(tx, access, edit.project, "draft")?.tip
+    if expected != tip {
+        return Error(StaleRef(current: tip))
+    }
+    let file = codebase.prepare_blob(
+        clone(string.as_bytes(edit.source)),
+        codebase.default_limits(),
+    )?
+    let patch = codebase.prepare_file(tx, access, tip.root, edit.obligation.claim.test, file)?
+    Ok(PreparedSave(edit: clone(edit), patch: take patch))
+}
+
+pub fn prepare_snapshot(
+    take cap: store.SharedCapture,
+    take edit: Edit,
+) -> Result[PreparedSave, SaveError] waits {
+    let pin = shared_pin(cap)?
+    prepare_pinned(pin, edit)
+}
+
+fn shared_pin(cap: store.SharedCapture) -> Result[codebase.Pin, SaveError] {
+    let ro = store.shared_read_only(cap) ?=> |_| Invalid("cannot open snapshot")
+    let t = store.bind_read_only(ro, schema) ?=> |_| Invalid("cannot bind snapshot")
+    let reader = store.read_only_reader(ro, 67108864) ?=> |_| Invalid("cannot open reader")
+    Ok(codebase.pin_snapshot(take reader, store.read_only_snapshot(ro), t.access))
+}
+
+fn prepare_pinned(pin: codebase.Pin, edit: Edit) -> Result[PreparedSave, SaveError] waits {
+    Ok(
+        codebase.inspect(
+            pin,
+            2000000000,
+            scoped fn(
+                tx: store.Tx,
+                access: codebase.Reads,
+            ) -> Result[PreparedSave, codebase.Error] {
+                let work = bound bytes 67108864 {
+                    bound steps 1000000000 {
+                        prepare_save(tx, access, edit)
+                    }
+                }
+                let timed = work ?=> |_| Failed("preparation exceeded its byte budget")
+                (take timed) ?=> |_| OutOfTime
+            },
+        )
+            ?=> |why| refusal(why),
+    )
+}
+
+pub fn save_prepared(
+    mut tx: store.Tx,
+    t: Tables,
+    caller: runner.Caller,
+    take plan: PreparedSave,
+) -> Result[codebase.Ref, SaveError] {
+    if !developer(caller) {
+        return Error(Denied)
+    }
+    let edit = view plan.edit
+    let Some(expected) = edit.expected else {
+        return Error(Invalid("missing expected ref"))
+    }
+    let saved = codebase.apply_file(
+        mut tx,
+        t.writer,
+        edit.project,
+        "draft",
+        expected,
+        edit.obligation.claim.test,
+        string.as_bytes(edit.source),
+        plan.patch,
+        "dev", "Update \(edit.obligation.claim.id) check",
+    )
+        ?=> |why| refusal(why)
+    Ok(record_save(mut tx, t, edit, saved) ?=> |why| refusal(why))
 }
 
 pub fn review(
@@ -125,5 +240,11 @@ pub fn review(
 
 pub fn register(mut reg: runner.Registry[(), Tables]) -> Result[(), runner.RegisterError] {
     runner.transact_recovered(mut reg, code.describe(save), 16777216, runner.DEFAULT_STEPS)?
+    runner.transact_recovered(
+        mut reg,
+        code.describe(save_prepared),
+        16777216,
+        runner.DEFAULT_STEPS,
+    )?
     runner.query(mut reg, code.describe(review), runner.slots(), 67108864, runner.DEFAULT_STEPS)
 }

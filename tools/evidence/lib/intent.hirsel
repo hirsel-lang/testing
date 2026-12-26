@@ -1,4 +1,4 @@
-pub type Claim: codec + key + shareable + send {
+pub type Claim: codec + key + shareable + cross {
     id: String,
     requirement: String,
     why: String,
@@ -6,7 +6,7 @@ pub type Claim: codec + key + shareable + send {
     test: String,
 }
 
-pub type Obligation: codec + key + shareable + send {
+pub type Obligation: codec + key + shareable + cross {
     revision: String,
     claim: Claim,
 }

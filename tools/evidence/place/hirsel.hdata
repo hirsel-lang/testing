@@ -10,10 +10,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/codebase",
                 major: 0,
-                root: "sha256:9b79600a53f2aa8b316f1d4d09e29a7965250ddc25927922504c5d9f6d42735c",
+                root: "sha256:28bad4fe9e30b3d7d1658c10d835d055a0714c15f79a8a1a1925176e7d1743f4",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/codebase",
-                    rev: "9f2344a759af9e9ae99d4669f67b38f615f1e274",
+                    rev: "0099931abf9742901d6e56860a9e82e465a54142",
                     dir: Some("core"),
                 ),
                 authority: [Dir, Clock, Tasks],
@@ -39,7 +39,7 @@ pkg_v1.Package(
     ],
     tests: Some(Tests(
         sources: [("laws.hirsel", "place")],
-        grants: [Clock, Random, Tasks, Dir(".")],
+        grants: [Clock, Random, Tasks, Dir("."), Stdout, Telemetry],
         runs: [],
         root_limit: Some(2147483648),
     )),

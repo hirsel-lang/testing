@@ -188,3 +188,433 @@ fn one_store(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] wa
         },
     )
 }
+
+type Session = runner.DirectorySession[(), Tables]
+
+fn seeded(mut db: store.Db, t: Tables, project: String) -> codebase.Ref waits {
+    let first = result
+        .unwrap(codebase.commit(
+        mut db,
+        scoped fn(mut tx: store.Tx) -> Result[codebase.Ref, codebase.Error] {
+            codebase.create_project(
+                mut tx,
+                t.writer,
+                codebase.CreateProject(
+                    project: clone(project),
+                    target: "main",
+                    author: "dev",
+                    message: "seed",
+                    request_key: None,
+                ),
+            )
+        },
+    ))
+    let limits = codebase.default_limits()
+    let file = result.unwrap(codebase.stage_blob(mut db, t.writer, b"assert(true)\n", limits))
+    let mut files: List[codebase.ImportFile] = []
+    for i in 0u64 .. 128 {
+        list.push(
+            mut files,
+            codebase.ImportFile(
+                path: "src/pkg\(i % 8)/file\(i).hirsel",
+                next: File(id: file.id, size: file.size, executable: false),
+            ),
+        )
+    }
+    list.push(
+        mut files,
+        codebase.ImportFile(
+            path: "laws/order.hirsel",
+            next: File(id: file.id, size: file.size, executable: false),
+        ),
+    )
+    let head = result
+        .unwrap(codebase.import_tree(
+        mut db,
+        t.writer,
+        codebase.ImportTree(
+            project: clone(project),
+            target: "main",
+            expected: first,
+            files: take files,
+            author: "dev",
+            message: "source",
+            request_key: None,
+        ),
+        limits,
+    ))
+    result
+        .unwrap(codebase.commit(
+        mut db,
+        scoped fn(mut tx: store.Tx) -> Result[codebase.Ref, codebase.Error] {
+            codebase.open_change(
+                mut tx,
+                t.writer,
+                codebase.OpenChange(
+                    project: clone(project),
+                    change: "draft",
+                    from: At(head.edition),
+                    author: "dev",
+                    request_key: None,
+                ),
+            )
+        },
+    ))
+}
+
+fn dev() -> runner.Caller {
+    store.Caller(issuer: 2, subject: b"dev")
+}
+
+fn compare_reads(mut db: store.Db, t: Tables, out: Stdout) -> Result[(), store.Error] waits {
+    let a = seeded(mut db, t, "prepared")
+    let b = seeded(mut db, t, "direct")
+    let mut update = change(Some(a), "v1", "same order", "assert(input == got)\n")
+    update.project = "prepared"
+    let plan = result
+        .unwrap(codebase.look(
+        db,
+        scoped fn(tx: store.Tx) -> Result[PreparedSave, codebase.Error] {
+            prepare_save(tx, t.access, update)
+        },
+    ))
+    let Committed(
+        short,
+    ) = store.run_scoped(
+        mut db,
+        Some(1099511627776),
+        scoped fn(mut tx: store.Tx) -> Result[codebase.Ref, SaveError] {
+            save_prepared(mut tx, t, dev(), clone(plan))
+        },
+    )? else {
+        fail("prepared write failed")
+    }
+    update.project = "direct"
+    update.expected = Some(b)
+    let Committed(
+        old,
+    ) = store.run_scoped(
+        mut db,
+        Some(1099511627776),
+        scoped fn(mut tx: store.Tx) -> Result[codebase.Ref, String] {
+            save(mut tx, t, dev(), clone(update))
+        },
+    )? else {
+        fail("direct write failed")
+    }
+    store.durable(mut db, old.ticket)?
+    result
+        .unwrap(stdout.write_line(
+        out, "save writer reads \(list.len(old.reads)) -> \(list.len(short.reads))",
+    ))
+    assert(old.value.root == short.value.root && list.len(short.reads) < list.len(old.reads))
+    Ok(())
+}
+
+type Arrivals = core.Client[core.Client[()]]
+
+fn concurrent(
+    take cap: store.SharedCapture,
+    take edit: Edit,
+    take ready: Arrivals,
+) -> PreparedSave waits {
+    let pin = result.unwrap(shared_pin(cap))
+    let seen = result
+        .unwrap(codebase.inspect(
+        pin,
+        1000000000,
+        scoped fn(tx: store.Tx, s: codebase.Reads) -> Result[codebase.Ref, codebase.Error] {
+            Ok(codebase.read_change(tx, s, edit.project, "draft")?.tip)
+        },
+    ))
+    assert(edit.expected == Some(seen))
+    let (release, wait): (core.Client[()], Inbox[()]) = result.unwrap(conn.new(1, bytes 0))
+    result.unwrap(conn.send(ready, take release))
+    result.unwrap(conn.receive(wait))
+    result.unwrap(prepare_pinned(pin, edit))
+}
+
+fn fork_saves(
+    take cap: store.SharedCapture,
+    tasks: Tasks,
+    before: codebase.Ref,
+) -> (PreparedSave, PreparedSave) waits {
+    let (ready, gates): (Arrivals, Inbox[core.Client[()]]) = result.unwrap(conn.new(2, bytes 0))
+    let a = change(Some(before), "v1", "stable", "assert(first == got)\n")
+    let b = change(Some(before), "v2", "preserve ties", "assert(second == got)\n")
+    let left = task.spawn_unit(
+        tasks,
+        bytes 201326592,
+        store.share_capture(cap),
+        take a,
+        conn.client(ready),
+        concurrent,
+    )
+    let right = task.spawn_unit(tasks, bytes 201326592, take cap, take b, take ready, concurrent)
+    let one = result.unwrap(conn.receive(gates))
+    let two = result.unwrap(conn.receive(gates))
+    result.unwrap(conn.send(one, ()))
+    result.unwrap(conn.send(two, ()))
+    (result.unwrap(task.join(take left)), result.unwrap(task.join(take right)))
+}
+
+type Reply = Result[codebase.Ref, SaveError]
+
+fn submit(
+    dir: Dir,
+    c: Clock,
+    r: Random,
+    tasks: Tasks,
+    trace: Telemetry,
+    take caller: runner.Caller,
+    stream: store.StreamId,
+    position: u64,
+    plan: PreparedSave,
+) -> Reply waits {
+    let args: std.codec.Codec[PreparedSave] = std.codec.of()
+    let reply: std.codec.Codec[Reply] = std.codec.of()
+    let key = result
+        .unwrap(runner.transact_key(code.describe(save_prepared), Recovered, args, reply))
+    let mut raw: Bytes = []
+    result.unwrap(std.codec.encode(args, mut raw, plan))
+    let (head, inbox): (Sender[runner.HeadInput], Receiver[runner.HeadInput]) = channel.new(1)
+    let (to, replies): (Sender[runner.WireEvent], Receiver[runner.WireEvent]) = channel.new(1)
+    let request = runner.head_request(
+        take caller,
+        stream,
+        position,
+        take key,
+        take raw,
+        runner.wire_port(take to),
+    )
+    result.unwrap(channel.send(head, RunRequests(take request)))
+    drop(take head)
+    let db = result
+        .unwrap(store.open(
+        tasks,
+        dir,
+        c,
+        r,
+        store.writer_opening(Directory, 536870912, store.default_settings()),
+    ))
+    result
+        .unwrap(runner.place_head_selected(
+        take db,
+        Reopen,
+        code.describe(register),
+        16777216,
+        code.describe(schema),
+        take inbox,
+        runner.place_order(),
+        result.unwrap(runner.mailbox(4, RowsOnly)),
+        tasks,
+        268435456,
+        runner.head_telemetry(trace, r, 1000000),
+    ))
+    let done = option.unwrap(runner.head_outcome(result.unwrap(channel.receive(replies))))
+    assert(done.p == position)
+    let Returned(data) = view done.outcome else {
+        fail("Head did not return the registered answer")
+    }
+    result.unwrap(std.codec.decode(reply, data))
+}
+
+fn open_session(d: Dir, c: Clock, r: Random, tasks: Tasks, migrate: bool) -> Session waits {
+    let spec = result
+        .unwrap(runner.directory_spec(
+        code.describe(register),
+        code.describe(schema),
+        16777216,
+        b"example",
+        None,
+    ))
+    result
+        .unwrap(runner.open_directory_session(
+        spec,
+        DirectDir(d),
+        store.writer_opening(Directory, 536870912, store.default_settings()),
+        migrate,
+        tasks,
+        c,
+        r,
+    ))
+}
+
+fn capture(mut session: Session, tasks: Tasks, c: Clock, r: Random) -> store.SharedCapture waits {
+    result
+        .unwrap(runner.directory_session_write(
+        mut session,
+        tasks,
+        c,
+        r,
+        scoped fn(mut db: store.Db, _t: Tables) -> Result[store.SharedCapture, store.Error] waits {
+            let line = store.main_branch(db)
+            store.db_share(mut db, line)
+        },
+    ))
+}
+
+fn verify(
+    mut session: Session,
+    tasks: Tasks,
+    c: Clock,
+    r: Random,
+    tip: codebase.Ref,
+    edit: Edit,
+) waits {
+    result
+        .unwrap(runner.directory_session_read(
+        mut session,
+        tasks,
+        c,
+        r,
+        scoped fn(
+            reader: store.Reader,
+            snap: store.Snapshot,
+            t: Tables,
+        ) -> Result[(), store.Error] waits {
+            let Seen(
+                _,
+            ) = store.look_scoped(
+                reader,
+                snap,
+                Some(1099511627776),
+                scoped fn(tx: store.Tx) -> bool {
+                    assert(
+                        result.unwrap(codebase.read_change(tx, t.access, "list", "draft")).tip
+                            == tip,
+                    )
+                    let intent = option
+                        .unwrap(result
+                        .unwrap(evidence.read(tx, t.access, t.intent, "list", ".", tip.edition)))
+                    assert(intent.obligations == [clone(edit.obligation)])
+                    let limits = codebase.default_limits()
+                    let Some(
+                        Leaf(id: id, ..),
+                    ) = result
+                        .unwrap(codebase.read_path(
+                        tx,
+                        t.access,
+                        tip.root,
+                        "laws/order.hirsel",
+                        limits,
+                    )) else {
+                        fail("missing test")
+                    }
+                    assert(
+                        result.unwrap(codebase.read_blob_bytes(tx, t.access, id, limits))
+                            == string.as_bytes(edit.source),
+                    )
+                    assert(option
+                        .is_some(result
+                        .unwrap(codebase.read_path(
+                        tx,
+                        t.access,
+                        tip.root,
+                        "src/pkg7/file127.hirsel",
+                        limits,
+                    ))))
+                    true
+                },
+            )? else {
+                fail("missing snapshot")
+            }
+            Ok(())
+        },
+    ))
+}
+
+@test
+fn prepared_head(tasks: Tasks, c: Clock, r: Random, trace: Telemetry, out: Stdout) waits {
+    let (dir, disk) = std.sim.fs.mount(tasks, c, std.sim.fs.new(), 262144, bytes 134217728)
+    let mut session = open_session(dir, c, r, tasks, true)
+    let before = result
+        .unwrap(runner.directory_session_write(
+        mut session,
+        tasks,
+        c,
+        r,
+        scoped fn(mut db: store.Db, t: Tables) -> Result[codebase.Ref, store.Error] waits {
+            compare_reads(mut db, t, out)?
+            Ok(seeded(mut db, t, "list"))
+        },
+    ))
+    let (first, second) = fork_saves(capture(mut session, tasks, c, r), tasks, before)
+    result.unwrap(runner.close_directory_session(take session))
+    let stream = store.StreamId(t: host.wall_ms(c), n: 17)
+    assert(
+        submit(dir, c, r, tasks, trace, store.Caller(issuer: 3, subject: b"dev"), stream, 0, first)
+            == Error(Denied),
+    )
+    assert(
+        submit(
+            dir,
+            c,
+            r,
+            tasks,
+            trace,
+            store.Caller(issuer: 2, subject: b"guest"),
+            stream,
+            0,
+            first,
+        )
+            == Error(Denied),
+    )
+    let mut forged = clone(first)
+    forged.edit.source = "different"
+    let Error(Invalid(_)) = submit(dir, c, r, tasks, trace, dev(), stream, 0, forged) else {
+        fail("forged content installed")
+    }
+    forged = clone(first)
+    forged.edit.obligation.claim.test = "other.hirsel"
+    let Error(Invalid(_)) = submit(dir, c, r, tasks, trace, dev(), stream, 1, forged) else {
+        fail("changed path installed")
+    }
+    forged = clone(first)
+    let last = list.len(forged.patch.proof) - 1
+    forged.patch.proof[last] = forged.patch.proof[last] ^ 1
+    let Error(Invalid(_)) = submit(dir, c, r, tasks, trace, dev(), stream, 2, forged) else {
+        fail("corrupt directory proof installed")
+    }
+    let saved = result.unwrap(submit(dir, c, r, tasks, trace, dev(), stream, 3, first))
+    assert(saved.edition == before.edition + 1 && saved.generation == before.generation + 1)
+    let Error(StaleRef(now)) = submit(dir, c, r, tasks, trace, dev(), stream, 4, second) else {
+        fail("stale plan applied")
+    }
+    assert(now == saved)
+    let mut reopened = open_session(dir, c, r, tasks, false)
+    verify(mut reopened, tasks, c, r, saved, first.edit)
+    let mut edit = clone(second.edit)
+    edit.expected = Some(now)
+    let work = task.spawn_unit(
+        tasks,
+        bytes 201326592,
+        capture(mut reopened, tasks, c, r),
+        take edit,
+        prepare_snapshot,
+    )
+    let retry = result.unwrap(result.unwrap(task.join(take work)))
+    result.unwrap(runner.close_directory_session(take reopened))
+    let mut conflicting = clone(retry)
+    conflicting.edit.obligation.revision = "v1"
+    let Error(
+        Invalid(reason),
+    ) = submit(dir, c, r, tasks, trace, dev(), stream, 5, conflicting) else {
+        fail("changed an existing claim revision")
+    }
+    assert(reason == "revision already defined: order@v1")
+    let final = result.unwrap(submit(dir, c, r, tasks, trace, dev(), stream, 6, retry))
+    assert(final.edition == saved.edition + 1 && final.generation == saved.generation + 1)
+    let mut active = open_session(dir, c, r, tasks, false)
+    verify(mut active, tasks, c, r, final, retry.edit)
+    drop(take active)
+    drop(take dir)
+    let image = result.unwrap(std.sim.fs.power_cut(take disk, std.sim.world.plan(27)))
+    let (after, mounted) = std.sim.fs.mount(tasks, c, take image, 262144, bytes 134217728)
+    assert(submit(after, c, r, tasks, trace, dev(), stream, 6, retry) == Ok(final))
+    let mut recovered = open_session(after, c, r, tasks, false)
+    verify(mut recovered, tasks, c, r, final, retry.edit)
+    result.unwrap(runner.close_directory_session(take recovered))
+    drop(take after)
+    let _ = result.unwrap(task.join(take mounted))
+}
