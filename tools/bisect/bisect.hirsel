@@ -86,6 +86,71 @@ const BAD: u8 = 2
 
 const SKIP: u8 = 4
 
+fn common_ancestors(graph: Graph, flags: List[u8]) -> List[bool] {
+    let n = list.len(flags)
+    let mut bad: List[u64] = []
+    for i in 0 .. n {
+        if flags[i] & BAD != 0 {
+            list.push(mut bad, i)
+        }
+    }
+    let mut possible = list.filled(n, true)
+    let mut remaining = n
+    let mut first = 0u64
+    while first < list.len(bad) {
+        let end = order.min(first + 63, list.len(bad))
+        let mut descendants = list.filled(n, 0u64)
+        let mut required = 0u64
+        for slot in first .. end {
+            let bit = 2u64 << (slot - first)
+            descendants[bad[slot]] = bit
+            required = required | bit
+        }
+        for at in 0 .. n {
+            let i = graph.topo[n - 1 - at]
+            let mut mask = descendants[i] | int.widen(flags[i] & GOOD)
+            for child in graph.children[i] {
+                mask = mask | descendants[child]
+            }
+            descendants[i] = mask
+            if possible[i] && mask != required {
+                possible[i] = false
+                remaining -= 1
+            }
+        }
+        if remaining == 0 {
+            return take possible
+        }
+        first = end
+    }
+    take possible
+}
+
+fn count_distinct(graph: Graph, positions: List[u64], mut hits: List[u64]) {
+    let n = list.len(graph.topo)
+    let mut masks = list.filled(n, 0u64)
+    let mut first = 0u64
+    while first < list.len(positions) {
+        let end = order.min(first + 64, list.len(positions))
+        for slot in first .. end {
+            masks[graph.topo[positions[slot]]] = 1u64 << (slot - first)
+        }
+        for at in positions[first] .. n {
+            let i = graph.topo[at]
+            let ancestors = masks[i]
+            if ancestors == 0 {
+                continue
+            }
+            masks[i] = 0
+            hits[i] += int.widen(int.count_ones(ancestors))
+            for child in graph.children[i] {
+                masks[child] = masks[child] | ancestors
+            }
+        }
+        first = end
+    }
+}
+
 pub fn plan(history: List[Revision], observations: List[Observation]) -> Result[Plan, Invalid] {
     let n = list.len(history)
     if n > MAX_REVISIONS {
@@ -95,13 +160,16 @@ pub fn plan(history: List[Revision], observations: List[Observation]) -> Result[
         return Error(TooManyObservations)
     }
     let mut indices: Map[u64, u64] = map.new()
+    if n > 16 {
+        map.reserve(mut indices, n)
+    }
     let mut edges = 0u64
     for i in 0 .. n {
         let id = history[i].id
-        if map.contains(indices, id) {
+        map.insert(mut indices, id, i)
+        if map.len(indices) == i {
             return Error(Duplicate(id))
         }
-        map.insert(mut indices, id, i)
         if list.len(history[i].parents) > MAX_PARENTS - edges {
             return Error(TooManyParents)
         }
@@ -110,36 +178,43 @@ pub fn plan(history: List[Revision], observations: List[Observation]) -> Result[
     let graph = connect(history, indices)?
     let mut flags = list.filled(n, 0u8)
     let mut any_bad = false
+    let mut conflict = false
     for fact in observations {
         let Some(i) = option.copied(map.get(indices, fact.id)) else {
             return Error(MissingRevision(fact.id))
         }
         let bit = match fact.verdict {
-            Unknown => 0u8,
+            Unknown => continue,
             Skip => SKIP,
             Good => GOOD,
             Bad => BAD,
         }
-        flags[i] = flags[i] | bit
-        any_bad = any_bad || bit == BAD
+        let next = flags[i] | bit
+        flags[i] = next
+        if bit == BAD {
+            any_bad = true
+        }
+        if next & (GOOD | BAD) == (GOOD | BAD) {
+            conflict = true
+        }
     }
     if !any_bad {
         return Ok(NeedBad)
     }
-    let mut hits = list.filled(n, 0u64)
-    let mut candidates: List[u64] = []
-    let mut first = 0u64
-    while first < n {
-        let end = order.min(first + 64, n)
+    if conflict {
+        return Ok(Inconsistent)
+    }
+    if n <= 64 {
         let mut masks = list.filled(n, 0u64)
         let mut possible = 0u64
-        for i in first .. end {
-            let bit = 1u64 << (i - first)
-            masks[i] = bit
+        for i in 0 .. n {
+            let bit = 1u64 << i
             possible = possible | bit
+            masks[i] = bit
         }
         for i in graph.topo {
-            let ancestors = masks[i]
+            let ancestors = masks[i] | (1u64 << i)
+            masks[i] = ancestors
             if flags[i] & GOOD != 0 {
                 possible = possible & (ancestors ^ 0xffffffffffffffffu64)
             }
@@ -150,22 +225,89 @@ pub fn plan(history: List[Revision], observations: List[Observation]) -> Result[
                 masks[child] = masks[child] | ancestors
             }
         }
-        for i in first .. end {
-            if possible & (1u64 << (i - first)) != 0 {
-                list.push(mut candidates, history[i].id)
+        if possible == 0 {
+            return Ok(Inconsistent)
+        }
+        let total: u64 = int.widen(int.count_ones(possible))
+        if total == 1 {
+            for i in 0 .. n {
+                if possible & (1u64 << i) != 0 {
+                    return Ok(Found(history[i].id))
+                }
             }
         }
+        let mut candidates: List[u64] = list.with_capacity(total)
+        let mut best = 0u64
+        let mut score = 0u64
+        let mut best_hits = 0u64
         for i in 0 .. n {
-            hits[i] += int.widen(int.count_ones(masks[i] & possible))
+            if possible & (1u64 << i) != 0 {
+                list.push(mut candidates, history[i].id)
+            }
+            if flags[i] == 0 {
+                let h: u64 = int.widen(int.count_ones(masks[i] & possible))
+                let smaller = order.min(h, total - h)
+                if smaller > score || (smaller == score && history[i].id < history[best].id) {
+                    best = i
+                    score = smaller
+                    best_hits = h
+                }
+            }
         }
-        first = end
+        list.sort(mut candidates, order.compare)
+        if score == 0 {
+            return Ok(Ambiguous(take candidates))
+        }
+        return Ok(Probe(Split(
+            id: history[best].id,
+            if_bad: best_hits,
+            if_good: total - best_hits,
+            candidates: take candidates,
+        )))
     }
-    let total = list.len(candidates)
+    let possible = common_ancestors(graph, flags)
+    let mut total = 0u64
+    let mut only = 0u64
+    let mut has_merge = false
+    for at in 0 .. n {
+        let i = graph.topo[at]
+        has_merge = has_merge || list.len(history[i].parents) > 1
+        if possible[i] {
+            total += 1
+            only = i
+        }
+    }
     if total == 0 {
         return Ok(Inconsistent)
     }
     if total == 1 {
-        return Ok(Found(candidates[0]))
+        return Ok(Found(history[only].id))
+    }
+    let mut candidates: List[u64] = list.with_capacity(total)
+    for i in graph.topo {
+        if possible[i] {
+            list.push(mut candidates, history[i].id)
+        }
+    }
+    let mut hits = list.filled(n, 0u64)
+    if has_merge {
+        let mut positions: List[u64] = list.with_capacity(total)
+        for at in 0 .. n {
+            let i = graph.topo[at]
+            if possible[i] {
+                list.push(mut positions, at)
+            }
+        }
+        count_distinct(graph, positions, mut hits)
+    } else {
+        for i in graph.topo {
+            if possible[i] {
+                hits[i] += 1
+            }
+            for child in graph.children[i] {
+                hits[child] = hits[i]
+            }
+        }
     }
     list.sort(mut candidates, order.compare)
     let mut best = 0u64
