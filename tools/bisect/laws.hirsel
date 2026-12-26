@@ -1,0 +1,232 @@
+fn decide(history: List[Revision], facts: List[Observation]) -> Plan {
+    let Ok(take answer) = plan(history, facts) else {
+        fail("valid DAG rejected")
+    }
+    take answer
+}
+
+fn diamond() -> List[Revision] {
+    [
+        Revision(id: 80, parents: [40, 20]),
+        Revision(id: 10, parents: []),
+        Revision(id: 40, parents: [10]),
+        Revision(id: 20, parents: [10]),
+    ]
+}
+
+@test
+fn merge_and_skips() {
+    let graph = diamond()
+    let mut facts: List[
+        Observation,
+    ] = [Observation(id: 10, verdict: Good), Observation(id: 80, verdict: Bad)]
+    assert(
+        decide(graph, facts)
+            == Probe(Split(id: 20, if_good: 2, if_bad: 1, candidates: [20, 40, 80])),
+    )
+    list.push(mut facts, Observation(id: 20, verdict: Skip))
+    assert(
+        decide(graph, facts)
+            == Probe(Split(id: 40, if_good: 2, if_bad: 1, candidates: [20, 40, 80])),
+    )
+    list.push(mut facts, Observation(id: 40, verdict: Good))
+    assert(decide(graph, facts) == Ambiguous([20, 80]))
+    list.push(mut facts, Observation(id: 20, verdict: Good))
+    assert(decide(graph, facts) == Found(80))
+    list.push(mut facts, Observation(id: 20, verdict: Bad))
+    assert(decide(graph, facts) == Inconsistent)
+}
+
+@test
+fn balanced_line() {
+    let graph: List[
+        Revision,
+    ] = [
+        Revision(id: 3, parents: []),
+        Revision(id: 6, parents: [3]),
+        Revision(id: 8, parents: [6]),
+        Revision(id: 9, parents: [8]),
+        Revision(id: 14, parents: [9]),
+    ]
+    let mut facts: List[
+        Observation,
+    ] = [
+        Observation(id: 3, verdict: Good),
+        Observation(id: 14, verdict: Bad),
+        Observation(id: 8, verdict: Unknown),
+    ]
+    assert(
+        decide(graph, facts)
+            == Probe(Split(id: 8, if_good: 2, if_bad: 2, candidates: [6, 8, 9, 14])),
+    )
+    list.push(mut facts, Observation(id: 8, verdict: Bad))
+    assert(decide(graph, facts) == Probe(Split(id: 6, if_good: 1, if_bad: 1, candidates: [6, 8])))
+    list.push(mut facts, Observation(id: 6, verdict: Good))
+    assert(decide(graph, facts) == Found(8))
+}
+
+fn invalid(history: List[Revision], facts: List[Observation]) -> Invalid {
+    let Error(reason) = plan(history, facts) else {
+        fail("invalid input accepted")
+    }
+    reason
+}
+
+@test
+fn boundaries() {
+    assert(invalid([Revision(id: 1, parents: [2])], []) == MissingParent(2))
+    assert(invalid([Revision(id: 1, parents: [2]), Revision(id: 2, parents: [1])], []) == Cycle)
+    assert(
+        invalid([Revision(id: 0, parents: []), Revision(id: 0, parents: [])], []) == Duplicate(0),
+    )
+    assert(invalid(diamond(), [Observation(id: 1, verdict: Unknown)]) == MissingRevision(1))
+    let mut history: List[Revision] = []
+    let mut facts: List[Observation] = [Observation(id: 0, verdict: Good)]
+    for i in 0 .. 4096u64 {
+        let mut parents: List[u64] = []
+        if i > 0 {
+            list.push(mut parents, i - 1)
+        }
+        list.push(mut history, Revision(id: i, parents: take parents))
+    }
+    list.push(mut facts, Observation(id: 4095, verdict: Bad))
+    let Probe(split) = decide(history, facts) else {
+        fail("missing probe on long chain")
+    }
+    assert(split.id == 2047 && split.if_bad == 2047 && split.if_good == 2048)
+    assert(list.len(split.candidates) == 4095)
+    for i in 0 .. 4095u64 {
+        assert(split.candidates[i] == i + 1)
+    }
+    list.push(mut history, Revision(id: 4096, parents: []))
+    assert(invalid(history, []) == TooManyRevisions)
+    let wide: List[Revision] = [Revision(id: 8, parents: list.filled(16385, 8u64))]
+    assert(invalid(wide, []) == TooManyParents)
+    for i in 0 .. 16383u64 {
+        list.push(mut facts, Observation(id: 10, verdict: Skip))
+    }
+    assert(invalid(diamond(), facts) == TooManyObservations)
+}
+
+@test
+fn multiple_bad_heads() {
+    let graph: List[
+        Revision,
+    ] = [
+        Revision(id: 12, parents: [41, 5]),
+        Revision(id: 5, parents: []),
+        Revision(id: 41, parents: []),
+        Revision(id: 31, parents: [5, 41]),
+        Revision(id: 0, parents: [41]),
+    ]
+    let mut facts: List[
+        Observation,
+    ] = [
+        Observation(id: 12, verdict: Bad),
+        Observation(id: 31, verdict: Bad),
+        Observation(id: 41, verdict: Skip),
+        Observation(id: 5, verdict: Skip),
+    ]
+    assert(decide(graph, facts) == Probe(Split(id: 0, if_good: 1, if_bad: 1, candidates: [5, 41])))
+    list.push(mut facts, Observation(id: 0, verdict: Bad))
+    assert(decide(graph, facts) == Found(41))
+    list.push(mut facts, Observation(id: 5, verdict: Bad))
+    assert(decide(graph, facts) == Inconsistent)
+}
+
+fn inherited(history: List[Revision], cause: u64, here: u64) -> bool {
+    if here == cause {
+        return true
+    }
+    for p in history[here].parents {
+        if inherited(history, cause, p) {
+            return true
+        }
+    }
+    false
+}
+
+fn oracle(history: List[Revision], facts: List[Observation]) -> Plan {
+    let mut has_bad = false
+    for f in facts {
+        if f.verdict == Bad {
+            has_bad = true
+        }
+    }
+    if !has_bad {
+        return NeedBad
+    }
+    let mut valid: List[u64] = []
+    for cause in 0 .. 4u64 {
+        let mut agrees = true
+        for f in facts {
+            let fails = inherited(history, cause, f.id)
+            if (f.verdict == Good && fails) || (f.verdict == Bad && !fails) {
+                agrees = false
+            }
+        }
+        if agrees {
+            list.push(mut valid, cause)
+        }
+    }
+    if list.len(valid) == 0 {
+        return Inconsistent
+    }
+    if list.len(valid) == 1 {
+        return Found(valid[0])
+    }
+    let mut worst = list.len(valid)
+    let mut answer = Ambiguous(clone(valid))
+    for f in facts {
+        if f.verdict != Unknown {
+            continue
+        }
+        let mut good = 0u64
+        let mut bad = 0u64
+        for cause in valid {
+            if inherited(history, cause, f.id) {
+                bad += 1
+            } else {
+                good += 1
+            }
+        }
+        if good < worst && bad < worst {
+            worst = order.max(good, bad)
+            answer = Probe(Split(id: f.id, if_good: good, if_bad: bad, candidates: clone(valid)))
+        }
+    }
+    take answer
+}
+
+@test
+fn all_four_revision_histories() {
+    for edges in 0 .. 64u64 {
+        let mut history: List[Revision] = []
+        let mut bit = 1u64
+        for i in 0 .. 4u64 {
+            let mut parents: List[u64] = []
+            for p in 0 .. i {
+                if edges & bit != 0 {
+                    list.push(mut parents, p)
+                }
+                bit *= 2
+            }
+            list.push(mut history, Revision(id: i, parents: take parents))
+        }
+        for labels in 0 .. 256u64 {
+            let mut facts: List[Observation] = []
+            for i in 0 .. 4u64 {
+                let verdict = match (labels >> (2 * i)) & 3 {
+                    0 => Unknown,
+                    1 => Good,
+                    2 => Bad,
+                    _ => Skip,
+                }
+                list.push(mut facts, Observation(id: i, verdict))
+            }
+            if decide(history, facts) != oracle(history, facts) {
+                fail("planner disagrees with parent paths, graph \(edges), observations \(labels)")
+            }
+        }
+    }
+}
