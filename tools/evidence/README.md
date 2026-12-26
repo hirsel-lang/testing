@@ -1,11 +1,74 @@
 # Evidence for a stored change
 
-Compare two numbered Codebase editions from one read-only snapshot. The command
-prints one JSON object. It never runs tests or writes to the Store. Failed or
-missing evidence is part of the report. An error exit means the comparison
-itself failed. This optional client has its own manifest and lock.
+The [library](lib/intent.hirsel) compares two immutable Codebase editions
+inside a caller's Store transaction. The [development Place](place/place.hirsel)
+owns intent alongside its code. The optional [CLI](cli/main.hirsel) reads an
+existing project's declarations from stored files. The testing library itself
+does not depend on these packages.
 
-## Run
+## Embed in a Place
+
+Compose both declarations in the application's schema. The handles are opaque.
+
+```hirsel
+pub type Tables: shareable + send {
+    code: codebase.Schema,
+    intent: evidence.Schema,
+}
+
+pub fn schema(mut d: store.Declare) -> Result[Tables, store.Error] {
+    let code = codebase.declare_schema(mut d)?
+    Ok(Tables(code: take code, intent: evidence.declare_schema(mut d)?))
+}
+```
+
+After a guarded edit returns `Saved(saved)`, record the complete intent for
+this member in the **same** transaction. Propagate any error to abort the
+transaction. The following example takes one typed `evidence.Obligation`.
+
+```hirsel
+evidence.record(mut tx, t.code, t.intent, evidence.Intent(
+    project: clone(edit.project),
+    member: ".",
+    edition: saved.edition,
+    obligations: [clone(edit.obligation)],
+))?
+```
+
+Each obligation has an application-chosen `revision` and a typed `Claim`
+with `id`, `requirement`, `why`, `selector` and `test`. The Store keeps one
+definition per project, member, ID and revision. The edition binds an ordered
+list of references. Repeating an identical write succeeds. Reusing a revision
+with different fields or rewriting a binding fails. A new revision may
+describe a changed requirement, rationale or check even with the same ID.
+
+In a query, `evidence.read(tx, t.code, t.intent, project, member, edition)`
+returns the application's record. An absent binding is distinct from an
+explicitly empty list. `evidence.compare(tx, t.code, t.intent, request)`
+requires both bindings and returns a typed `Comparison`. Its `Request` names
+the project, member, prior and current editions. Both reads use the caller's
+snapshot, without a filesystem capability, process, or additional Store.
+Applications can also supply two typed inputs directly to
+`evidence.compare_inputs` when they already own their declarations elsewhere.
+
+The [Place law](place/laws.hirsel) uses a Runner Directory session with real
+transaction and query registration. It saves a draft, rejects a conflicting
+revision and rolls back a write after both halves were visible inside the
+transaction. It then saves the replacement and compares editions on that same
+session. Run it from this directory without deploying a service.
+
+```sh
+hirsel test place --all --exact local/evidence_place@0/place/one_store \
+  --grant Fs --grant Clock --grant Random --grant Tasks
+```
+
+## Read an existing file-based project
+
+The CLI uses `codebase.pinned` and a single read-only query. It only uses the
+file convention below and never consults or populates application tables.
+Each declaration's revision is the SHA-256 of its canonical typed JSON.
+The CLI prints a JSON comparison. A failed check is data in that report.
+An error exit means the comparison itself failed.
 
 Build in this directory, then run from the directory containing the Store.
 The binary accepts `STORE PROJECT PRIOR_EDITION CURRENT_EDITION [MEMBER]`.
