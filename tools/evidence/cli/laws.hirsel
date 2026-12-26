@@ -64,15 +64,13 @@ fn output(head: codebase.Ref, rows: String, ok: bool, passed: u64, cached: u64) 
     "{\"v\":2,\"command\":\"test\",\"contract\":\"execute\",\"exit\":\(exit),\"source_tree\":{\"root\":\"\(root)\",\"lock_sha256\":\"\(lock)\",\"toolchain\":\"test-kit\",\"profile\":\"dev\"},\"result\":\(result)}"
 }
 
-fn record(
-    mut db: store.Db,
-    s: codebase.Schema,
+fn request(
     head: codebase.Ref,
     member: String,
     ok: bool,
     diagnostics: String,
-) -> Result[u64, codebase.Error] waits {
-    let request = codebase.RecordReceipt(
+) -> codebase.RecordReceipt {
+    codebase.RecordReceipt(
         edition: head.edition,
         root: head.root,
         job: codebase.BuildJob(
@@ -89,6 +87,13 @@ fn record(
         output: None,
         request_key: None,
     )
+}
+
+fn append(
+    mut db: store.Db,
+    s: codebase.Schema,
+    request: codebase.RecordReceipt,
+) -> Result[u64, codebase.Error] waits {
     codebase.commit(
         mut db,
         scoped fn(mut tx: store.Tx) -> Result[u64, codebase.Error] {
@@ -118,14 +123,53 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
         },
     )?
     let a = save(mut db, s, start, ORDER, "assert(got == expected)\n")?
-    let _ = record(mut db, s, a, "pkg", true, output(a, GREEN, true, 1, 0))?
-    let red = record(mut db, s, a, "pkg", false, output(a, RED, false, 0, 0))?
+    let _ = append(mut db, s, request(a, "pkg", true, output(a, GREEN, true, 1, 0)))?
+    let red = append(mut db, s, request(a, "pkg", false, output(a, RED, false, 0, 0)))?
     let b = save(mut db, s, a, ORDER, "assert(list.len(got) == 2)\n")?
-    let green = record(mut db, s, b, "pkg", true, output(b, GREEN, true, 1, 0))?
-    let _ = record(mut db, s, b, "other", false, output(b, RED, false, 0, 0))?
+    let mut bad_receipt = request(b, "pkg", true, "{}")
+    let wrong =
+        "{\"definition\":\"other\",\"passed\":true,\"source\":\"executed\",\"status\":0,\"timed_out\":false}"
+    for bad in [
+        "{}",
+        output(b, "", true, 0, 0),
+        output(b, wrong, true, 1, 0),
+        output(b, "\(GREEN),\(GREEN)", true, 2, 0),
+        output(b, GREEN, true, 0, 1),
+        output(a, GREEN, true, 1, 0),
+        output(b, "{\"definition\":\"\(SELECTOR)\",\"passed\":true,\"not_run\":true}", true, 1, 0),
+    ] {
+        bad_receipt.diagnostics = clone(bad)
+        let id = append(mut db, s, bad_receipt)?
+        let found = latest(db, s, b)?
+        let Some(row) = view found.claims[0].current else {
+            fail("missing row")
+        }
+        assert(row.evidence.status != "passed" && row.evidence.receipt == Some(id))
+    }
+    bad_receipt.diagnostics = output(b, GREEN, true, 1, 0)
+    bad_receipt.toolchain = "different"
+    let _ = append(mut db, s, bad_receipt)?
+    assert(latest(db, s, b)?.current.attempts[0].issue == Some("compiler_identity_mismatch"))
+    bad_receipt.toolchain = "test-kit"
+    bad_receipt.lock = None
+    let _ = append(mut db, s, bad_receipt)?
+    assert(latest(db, s, b)?.current.attempts[0].issue == Some("missing_or_mismatched_lock"))
+    let green = append(mut db, s, request(b, "pkg", true, output(b, GREEN, true, 1, 0)))?
+    let _ = append(mut db, s, request(b, "other", false, output(b, RED, false, 0, 0)))?
+    let mut noise = request(b, "pkg", true, output(b, GREEN, true, 1, 0))
+    noise.job.flags = ["--json", "--exact", "other"]
+    codebase.commit(
+        mut db,
+        scoped fn(mut tx: store.Tx) -> Result[(), codebase.Error] {
+            for _ in 0u64 .. 69 {
+                let _ = codebase.record_receipt(mut tx, s, noise)?
+            }
+            Ok(())
+        },
+    )?
     let c = save(mut db, s, b, "\(ORDER),\(EXTRA)", "assert(list.len(got) == 2)\n")?
     let cached = "{\"definition\":\"\(SELECTOR)\",\"passed\":true,\"source\":\"cached\"}"
-    let _ = record(mut db, s, c, "pkg", true, output(c, cached, true, 0, 1))?
+    let _ = append(mut db, s, request(c, "pkg", true, output(c, cached, true, 0, 1)))?
     let changed = save(mut db, s, c, REVISED, "unused")?
     let again = save(mut db, s, changed, ORDER, "assert(list.len(got) == 2)\n")?
     assert(again.root == b.root && again.edition != b.edition)
@@ -133,6 +177,7 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
     store.close(take db) ?=> Store
 
     let delta = report(d, clock, "list", "pkg", a.edition, b.edition)?
+    assert(delta.current.receipts_examined == 71 && list.len(delta.current.attempts) == 1)
     assert(delta.changed_paths == ["pkg/order.hirsel"])
     let row = view delta.claims[0]
     assert(row.changes == ["test_source"])
@@ -158,7 +203,8 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
     assert(hit.evidence.source == Some("cached") && hit.evidence.status == "passed")
     let revised = report(d, clock, "list", "pkg", c.edition, changed.edition)?
     assert(
-        revised.claims[0].changes == ["requirement", "why", "selector", "test_path", "test_source"],
+        revised.claims[0].changes
+            == ["requirement", "why", "selector", "test_path", "test_source", "revision"],
     )
     assert(revised.claims[0].prior_obligation == "requirement_changed")
     assert(revised.claims[1].changes == ["removed"])
@@ -172,48 +218,18 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
         fail("duplicate claims")
     }
 
-    let format: std.json.Format[Diagnostics] = result.unwrap(std.json.interop(IgnoreUnknown))
-    let pin = codebase.pinned(d, clock, 67108864)?
-    codebase.inspect(
-        pin,
-        1099511627776,
-        scoped fn(tx: store.Tx, schema: codebase.Schema) -> Result[(), codebase.Error] {
-            let ed = codebase.read_edition(tx, schema, b.edition)?
-            let recs = codebase.list_receipts_for_edition(tx, schema, b.edition, 2)?
-            let mut receipt = clone(recs[1])
-            let wrong =
-                "{\"definition\":\"other\",\"passed\":true,\"source\":\"executed\",\"status\":0,\"timed_out\":false}"
-            for bad in [
-                "{}",
-                output(b, "", true, 0, 0),
-                output(b, wrong, true, 1, 0),
-                output(b, "\(GREEN),\(GREEN)", true, 2, 0),
-                output(b, GREEN, true, 0, 1),
-                output(a, GREEN, true, 1, 0),
-                output(
-                    b, "{\"definition\":\"\(SELECTOR)\",\"passed\":true,\"not_run\":true}",
-                    true,
-                    1,
-                    0,
-                ),
-            ] {
-                receipt.diagnostics = clone(bad)
-                let attempt = attempt(receipt, ed, delta.current.lock_sha256, format)
-                assert(evidence([take attempt], SELECTOR).status != "passed")
-            }
-            receipt.diagnostics = output(b, GREEN, true, 1, 0)
-            receipt.toolchain = "different"
-            assert(
-                attempt(receipt, ed, delta.current.lock_sha256, format).issue
-                    == Some("compiler_identity_mismatch"),
-            )
-            receipt.toolchain = "test-kit"
-            receipt.lock = None
-            assert(
-                attempt(receipt, ed, delta.current.lock_sha256, format).issue
-                    == Some("missing_or_mismatched_lock"),
-            )
-            Ok(())
+    Ok(())
+}
+
+fn latest(
+    db: store.Db,
+    s: codebase.Schema,
+    head: codebase.Ref,
+) -> Result[evidence.Comparison, codebase.Error] waits {
+    codebase.look(
+        db,
+        scoped fn(tx: store.Tx) -> Result[evidence.Comparison, codebase.Error] {
+            compare(tx, s, "list", "pkg", head.edition, head.edition)
         },
     )
 }

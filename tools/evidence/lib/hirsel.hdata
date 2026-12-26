@@ -1,0 +1,43 @@
+pkg_v1.Package(
+    name: "hirsel.ai/evidence",
+    version: "0.1.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [
+        ("intent.hirsel", "evidence"),
+        ("comparison.hirsel", "evidence"),
+        ("receipts.hirsel", "evidence"),
+    ],
+    dependencies: [
+        (
+            "codebase",
+            Published(
+                package: "hirsel.ai/codebase",
+                major: 0,
+                root: "sha256:f4fd2aecc41ce2a727089cb122cac840276b97351119e90a3f28f57cfa15551e",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/codebase",
+                    rev: "860c4ed776d9ceb946f532c8091181eeb2e116b2",
+                    dir: Some("core"),
+                ),
+                authority: [Dir, Clock, Tasks],
+            ),
+        ),
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("store", Toolchain(package: "store", major: 1, authority: [])),
+        (
+            "testing",
+            Published(
+                package: "hirsel.ai/testing",
+                major: 0,
+                root: "sha256:9f72c90178170feaaac29ba5a6f2ae9dec8f8a1595795dfa0af4e089fcd27342",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/testing",
+                    rev: "0916086285b67a81171a0dc86a3ab54e50e2c3e6",
+                ),
+                authority: [Dir, Stdout, Stderr, Args],
+            ),
+        ),
+    ],
+    build: Some(Build(root_limit: Some(2147483648))),
+)

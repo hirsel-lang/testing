@@ -1,4 +1,4 @@
-type SourceTree: codec {
+pub type SourceTree: codec + shareable + send {
     root: String,
     base: Option[String],
     lock_sha256: Option[String],
@@ -6,13 +6,13 @@ type SourceTree: codec {
     profile: String,
 }
 
-type Failure: codec {
+pub type Failure: codec + shareable + send {
     kind: String,
     site: Option[String],
     detail: Option[String],
 }
 
-type Body: codec {
+pub type Body: codec + shareable + send {
     definition: String,
     passed: bool,
     source: Option[String],
@@ -23,7 +23,7 @@ type Body: codec {
     failure: Option[Failure],
 }
 
-type Summary: codec {
+pub type Summary: codec + shareable + send {
     passed: u64,
     failed: u64,
     cached: u64,
@@ -32,18 +32,18 @@ type Summary: codec {
     not_run: u64,
 }
 
-type Run: codec {
+pub type Run: codec + shareable + send {
     passed: bool,
     tests: List[Body],
     summary: Summary,
 }
 
-type Problem: codec {
+pub type Problem: codec + shareable + send {
     code: String,
     message: String,
 }
 
-type Diagnostics: codec {
+pub type Diagnostics: codec + shareable + send {
     v: u64,
     command: String,
     contract: String,
@@ -53,7 +53,7 @@ type Diagnostics: codec {
     error: Option[Problem],
 }
 
-type Attempt: codec {
+pub type Attempt: codec + shareable + send {
     id: u64,
     edition: u64,
     root: String,
@@ -65,7 +65,7 @@ type Attempt: codec {
     issue: Option[String],
 }
 
-type Evidence: codec {
+pub type Evidence: codec + shareable + send {
     status: String,
     receipt: Option[u64],
     source: Option[String],
@@ -214,4 +214,54 @@ fn evidence(attempts: List[Attempt], selector: String) -> Evidence {
         return take found
     }
     Evidence(status: "missing", receipt: None, source: None)
+}
+
+fn select_attempts(
+    tx: store.Tx,
+    s: codebase.Schema,
+    ed: codebase.Edition,
+    intent: Intent,
+    lock: Option[String],
+    format: std.json.Format[Diagnostics],
+) -> Result[(List[Attempt], u64), codebase.Error] {
+    let mut attempts: List[Attempt] = []
+    let mut remaining: List[String] = []
+    for row in intent.obligations {
+        list.push(mut remaining, clone(row.claim.selector))
+    }
+    let mut after: Option[codebase.ReceiptId] = None
+    let mut examined = 0u64
+    let mut held = 0u64
+    while !list.is_empty(remaining) {
+        let page = codebase.list_receipts_page(tx, s, ed.id, after, 4)?
+        for rec in page.receipts {
+            examined += 1
+            if rec.job.command != "test" || rec.job.member != intent.member {
+                continue
+            }
+            let mut pending: List[String] = []
+            for selector in remaining {
+                if !asks(rec.job.flags, selector) {
+                    list.push(mut pending, clone(selector))
+                }
+            }
+            if list.len(pending) == list.len(remaining) {
+                continue
+            }
+            held += string.byte_len(rec.diagnostics)
+            if held > 8388608 {
+                return Error(Failed("selected compiler diagnostics exceed 8 MiB per edition"))
+            }
+            list.push(mut attempts, attempt(rec, ed, lock, format))
+            remaining = take pending
+            if list.is_empty(remaining) {
+                break
+            }
+        }
+        after = page.next_cursor
+        if after == None {
+            break
+        }
+    }
+    Ok((take attempts, examined))
 }

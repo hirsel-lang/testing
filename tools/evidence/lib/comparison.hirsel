@@ -1,16 +1,4 @@
-type Claim: codec {
-    id: String,
-    requirement: String,
-    why: String,
-    selector: String,
-    test: String,
-}
-
-type Claims: codec {
-    claims: List[Claim],
-}
-
-type Snapshot: codec {
+pub type Snapshot: codec + shareable + send {
     edition: u64,
     root: String,
     author: String,
@@ -19,16 +7,17 @@ type Snapshot: codec {
     claims_sha256: Option[String],
     lock_sha256: Option[String],
     attempts: List[Attempt],
-    older_receipts_omitted: bool,
+    receipts_examined: u64,
 }
 
-type Observation: codec {
+pub type Observation: codec + shareable + send {
     claim: Claim,
+    revision: String,
     test_sha256: Option[String],
     evidence: Evidence,
 }
 
-type Delta: codec {
+pub type Delta: codec + shareable + send {
     id: String,
     changes: List[String],
     prior: Option[Observation],
@@ -37,7 +26,7 @@ type Delta: codec {
     prior_obligation: String,
 }
 
-type Comparison: codec {
+pub type Comparison: codec + shareable + send {
     project: String,
     member: String,
     prior: Snapshot,
@@ -78,63 +67,32 @@ fn text_of(
     s: codebase.Schema,
     id: codebase.Digest,
 ) -> Result[String, codebase.Error] {
+    if codebase.read_blob_size(tx, s, id)? > 262144 {
+        return Error(Failed("test source diff exceeds 256 KiB per file"))
+    }
     let data = codebase.read_blob_bytes(tx, s, id, codebase.default_limits())?
-    Ok(string.from_utf8(take data) ?=> |_| Failed("expected UTF-8 claims or test source"))
-}
-
-fn declarations(
-    tx: store.Tx,
-    s: codebase.Schema,
-    id: Option[codebase.Digest],
-) -> Result[List[Claim], codebase.Error] {
-    let Some(found) = id else {
-        return Ok([])
-    }
-    let format: std.json.Format[Claims] = result.unwrap(std.json.typed())
-    let Claims(
-        take claims,
-    ) = std.json.from_string_in_scope(format, text_of(tx, s, found)?)
-        ?=> |_| Failed("invalid claims.json")
-    let mut ids: List[String] = []
-    for row in claims {
-        if string.is_empty(std.string.trim(row.id))
-            || string.is_empty(std.string.trim(row.selector))
-            || string.is_empty(std.string.trim(row.requirement))
-            || string.is_empty(std.string.trim(row.why))
-            || !std.path.is_valid(row.test)
-            || list.contains(ids, row.id) {
-            return Error(Failed("empty, duplicate or invalid claim: \(row.id)"))
-        }
-        list.push(mut ids, clone(row.id))
-    }
-    Ok(take claims)
+    Ok(string.from_utf8(take data) ?=> |_| Failed("expected UTF-8 test source"))
 }
 
 fn read_side(
     tx: store.Tx,
     s: codebase.Schema,
     ed: codebase.Edition,
-    member: String,
+    intent: Intent,
     format: std.json.Format[Diagnostics],
 ) -> Result[Side, codebase.Error] {
-    let manifest = file_id(tx, s, ed.root, path(member, "claims.json"))?
+    let member = view intent.member
     let lock = hex(file_id(tx, s, ed.root, "hirsel.lock")?)
-    let receipts = codebase.list_receipts_for_edition(tx, s, ed.id, 65)?
-    let mut attempts: List[Attempt] = []
-    for i in 0u64 .. list.len(receipts) {
-        let rec = view receipts[i]
-        if i < 64 && rec.job.command == "test" && rec.job.member == member {
-            list.push(mut attempts, attempt(rec, ed, lock, format))
-        }
-    }
+    let (take attempts, examined) = select_attempts(tx, s, ed, intent, lock, format)?
     let mut claims: List[Observation] = []
-    let rows = declarations(tx, s, manifest)?
-    for row in rows {
+    for obligation in intent.obligations {
+        let row = view obligation.claim
         let source = file_id(tx, s, ed.root, path(member, row.test))?
         list.push(
             mut claims,
             Observation(
                 claim: clone(row),
+                revision: clone(obligation.revision),
                 test_sha256: hex(source),
                 evidence: evidence(attempts, row.selector),
             ),
@@ -147,10 +105,10 @@ fn read_side(
             author: clone(ed.author),
             message: clone(ed.message),
             parents: clone(ed.parents),
-            claims_sha256: hex(manifest),
+            claims_sha256: None,
             lock_sha256: take lock,
             attempts: take attempts,
-            older_receipts_omitted: list.len(receipts) > 64,
+            receipts_examined: examined,
         ),
         claims: take claims,
     ))
@@ -226,6 +184,9 @@ fn compare_claim(
                     }
                 }
             }
+            if old.revision != new.revision {
+                list.push(mut changes, "revision")
+            }
             if a.requirement != b.requirement {
                 review = "requirement_changed"
             } else if old.test_sha256 == None || new.test_sha256 == None {
@@ -249,6 +210,8 @@ fn compare_claim(
                     ) {
                     review = "failed_then_passed_after_test_only_edit"
                 }
+            } else if old.revision != new.revision {
+                review = "obligation_revision_changed"
             } else if new.evidence.status == "missing" && old.evidence.status == "passed" {
                 review = "stale"
             } else if new.evidence.status == "passed" {
@@ -276,33 +239,29 @@ fn compare_claim(
     ))
 }
 
-fn compare(
+pub fn compare_inputs(
     tx: store.Tx,
     s: codebase.Schema,
-    project: String,
-    member: String,
-    prior: u64,
-    current: u64,
+    prior: Intent,
+    current: Intent,
 ) -> Result[Comparison, codebase.Error] {
-    if member != "." && !std.path.is_valid(member) {
-        return Error(InvalidPath(clone(member)))
+    if prior.project != current.project || prior.member != current.member {
+        return Error(Failed("expected the same project and member"))
     }
-    let left = codebase.read_edition(tx, s, prior)?
-    let right = codebase.read_edition(tx, s, current)?
-    if left.project != project {
-        return Error(Foreign(prior))
-    }
-    if right.project != project {
-        return Error(Foreign(current))
-    }
+    validate(prior)?
+    validate(current)?
+    let project = view prior.project
+    let member = view prior.member
+    let left = checked_edition(tx, s, project, member, prior.edition)?
+    let right = checked_edition(tx, s, project, member, current.edition)?
     let mut paths: List[String] = []
     let differences = codebase.diff_roots(tx, s, left.root, right.root, codebase.default_limits())?
     for row in differences {
         list.push(mut paths, string.from_utf8(clone(row.path)) ?=> |_| Failed("non-UTF-8 path"))
     }
     let format: std.json.Format[Diagnostics] = result.unwrap(std.json.interop(IgnoreUnknown))
-    let before = read_side(tx, s, left, member, format)?
-    let after = read_side(tx, s, right, member, format)?
+    let before = read_side(tx, s, left, prior, format)?
+    let after = read_side(tx, s, right, current, format)?
     let mut ids: List[String] = []
     for row in before.claims {
         list.push(mut ids, clone(row.claim.id))

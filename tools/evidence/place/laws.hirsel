@@ -1,0 +1,174 @@
+fn change(head: Option[codebase.Ref], revision: String, why: String, text: String) -> Edit {
+    Edit(
+        project: "list",
+        expected: head,
+        source: clone(text),
+        obligation: evidence.Obligation(
+            revision: clone(revision),
+            claim: evidence.Claim(
+                id: "order",
+                requirement: "Preserve input order",
+                why: clone(why),
+                selector: "example/list@1/laws/order",
+                test: "laws/order.hirsel",
+            ),
+        ),
+    )
+}
+
+fn write(
+    mut db: store.Db,
+    t: Tables,
+    edit: Edit,
+    abort: bool,
+) -> Result[Result[codebase.Ref, String], store.Error] waits {
+    let outcome = store.run_scoped(
+        mut db,
+        Some(1099511627776),
+        scoped fn(mut tx: store.Tx) -> Result[codebase.Ref, String] {
+            let caller = store.Caller(issuer: 2, subject: b"dev")
+            let head = save(mut tx, t, caller, clone(edit))?
+            if abort {
+                let Some(
+                    row,
+                ) = evidence.read(tx, t.code, t.intent, "list", ".", head.edition)
+                    ?=> |why| reason(why) else {
+                    fail("joint write missing inside transaction")
+                }
+                assert(row.obligations == [clone(edit.obligation)])
+                return Error("cancel application edit")
+            }
+            Ok(head)
+        },
+    )?
+    match outcome {
+        Committed(done) => {
+            store.durable(mut db, done.ticket)?
+            Ok(Ok(done.value))
+        },
+        Aborted(undone) => Ok(Error(clone(undone.value))),
+        _ => fail("transaction did not settle"),
+    }
+}
+
+fn joined(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] waits {
+    let spec = runner.directory_spec(
+        code.describe(register),
+        code.describe(schema),
+        16777216,
+        b"example",
+        None,
+    )
+        ?=> |_| "cannot register example"
+    let opening = store.writer_opening(Directory, 536870912, store.default_settings())
+    let mut session = runner.open_directory_session(spec, DirectDir(d), opening, true, tasks, c, r)
+        ?=> |_| "cannot start example"
+
+    let (
+        a,
+        b,
+    ) = runner.directory_session_write(
+        mut session,
+        tasks,
+        c,
+        r,
+        scoped fn(
+            mut db: store.Db,
+            t: Tables,
+        ) -> Result[(codebase.Ref, codebase.Ref), store.Error] waits {
+            let first = change(None, "v1", "stable output", "assert(got == expected)\n")
+            let a = result.unwrap(write(mut db, t, first, false)?)
+            let altered = change(Some(a), "v1", "changed rationale", "assert(true)\n")
+            assert(write(mut db, t, altered, false)? == Error("revision already defined: order@v1"))
+            let cancelled = change(Some(a), "v2", "discarded rationale", "assert(false)\n")
+            assert(write(mut db, t, cancelled, true)? == Error("cancel application edit"))
+            let second = change(Some(a), "v2", "keep ties stable", "assert(list.len(got) == 2)\n")
+            let b = result.unwrap(write(mut db, t, second, false)?)
+            assert(b.edition == a.edition + 1 && b.generation == a.generation + 1)
+            let rebound = change(Some(b), "v3", "rewrite history", second.source)
+            assert(
+                write(mut db, t, rebound, false)?
+                    == Error("intent already recorded for edition \(b.edition)"),
+            )
+            Ok((a, b))
+        },
+    )
+        ?=> |_| "cannot write example"
+
+    runner.directory_session_read(
+        mut session,
+        tasks,
+        c,
+        r,
+        scoped fn(
+            reader: store.Reader,
+            snap: store.Snapshot,
+            t: Tables,
+        ) -> Result[(), store.Error] waits {
+            let seen = store.look_scoped(
+                reader,
+                snap,
+                Some(1099511627776),
+                scoped fn(tx: store.Tx) -> bool {
+                    let request = evidence.Request(
+                        project: "list",
+                        member: ".",
+                        prior: a.edition,
+                        current: b.edition,
+                    )
+                    let answer = result.unwrap(review(tx, t, take request))
+                    let Ok(report) = view answer.value else {
+                        fail("missing comparison")
+                    }
+                    assert(report.changed_paths == ["laws/order.hirsel"])
+                    assert(report.prior.root == std.digest.to_hex(a.root))
+                    assert(report.current.root == std.digest.to_hex(b.root))
+                    let row = view report.claims[0]
+                    assert(row.changes == ["why", "test_source", "revision"])
+                    assert(row.prior_obligation == "review_changed_check")
+                    let Some(left) = view row.prior else {
+                        fail("missing prior")
+                    }
+                    let Some(right) = view row.current else {
+                        fail("missing current")
+                    }
+                    assert(left.revision == "v1" && left.claim.why == "stable output")
+                    assert(right.revision == "v2" && right.claim.why == "keep ties stable")
+                    assert(right.evidence.status == "missing")
+                    assert(
+                        result.unwrap(codebase.read_change(tx, t.code, "list", "draft")).tip == b,
+                    )
+                    let Error(
+                        Foreign(_),
+                    ) = evidence.read(tx, t.code, t.intent, "other", ".", a.edition) else {
+                        fail("foreign intent")
+                    }
+                    assert(
+                        result
+                            .unwrap(evidence.read(tx, t.code, t.intent, "list", "other", a.edition))
+                            == None,
+                    )
+                    true
+                },
+            )?
+            let Seen(result) = seen else {
+                fail("query did not settle")
+            }
+            assert(result.value)
+            Ok(())
+        },
+    )
+        ?=> |_| "cannot read example"
+    runner.close_directory_session(take session) ?=> |_| "cannot close example"
+    Ok(())
+}
+
+@test
+fn one_store(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] waits {
+    testing.scratch.with_dir(
+        d,
+        scoped fn(temp: Dir) -> Result[(), String] waits {
+            joined(temp, tasks, c, r)
+        },
+    )
+}

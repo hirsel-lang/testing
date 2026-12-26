@@ -1,0 +1,118 @@
+pub type Tables: shareable + send {
+    code: codebase.Schema,
+    intent: evidence.Schema,
+}
+
+pub fn schema(mut d: store.Declare) -> Result[Tables, store.Error] {
+    let code = codebase.declare_schema(mut d)?
+    Ok(Tables(code: take code, intent: evidence.declare_schema(mut d)?))
+}
+
+pub type Edit: codec {
+    project: String,
+    expected: Option[codebase.Ref],
+    source: String,
+    obligation: evidence.Obligation,
+}
+
+fn begin(mut tx: store.Tx, t: Tables, project: String) -> Result[codebase.Ref, codebase.Error] {
+    let head = codebase.create_project(
+        mut tx,
+        t.code,
+        codebase.CreateProject(
+            project: clone(project),
+            target: "main",
+            author: "dev",
+            message: "Start example",
+            request_key: None,
+        ),
+    )?
+    codebase.open_change(
+        mut tx,
+        t.code,
+        codebase.OpenChange(
+            project: clone(project),
+            change: "draft",
+            from: At(head.edition),
+            author: "dev",
+            request_key: None,
+        ),
+    )
+}
+
+fn save_edit(mut tx: store.Tx, t: Tables, edit: Edit) -> Result[codebase.Ref, codebase.Error] {
+    let base = match edit.expected {
+        Some(head) => head,
+        None => begin(mut tx, t, edit.project)?,
+    }
+    let limits = codebase.default_limits()
+    let path = view edit.obligation.claim.test
+    let old = codebase.read_path(tx, t.code, base.root, path, limits)?
+    let file = codebase.put_blob(mut tx, t.code, string.as_bytes(edit.source), limits)?
+    let request = codebase.EditChange(
+        project: clone(edit.project),
+        change: "draft",
+        expected: base,
+        edits: [
+            Write(
+                path: clone(string.as_bytes(path)),
+                old: take old,
+                next: File(id: file.id, size: file.size, executable: false),
+            ),
+        ],
+        author: "dev",
+        message: "Update \(edit.obligation.claim.id) check",
+        request_key: None,
+    )
+    let Saved(saved) = codebase.edit_change(mut tx, t.code, request, limits)? else {
+        return Error(Failed("stale draft"))
+    }
+    evidence.record(
+        mut tx,
+        t.code,
+        t.intent,
+        evidence.Intent(
+            project: clone(edit.project),
+            member: ".",
+            edition: saved.edition,
+            obligations: [clone(edit.obligation)],
+        ),
+    )?
+    Ok(saved)
+}
+
+fn reason(e: codebase.Error) -> String {
+    match e {
+        Failed(text) => clone(text),
+        Foreign(id) => "foreign edition \(id)",
+        NoEdition(id) => "unknown edition \(id)",
+        _ => "Store or Codebase operation refused",
+    }
+}
+
+pub fn save(
+    mut tx: store.Tx,
+    t: Tables,
+    _caller: runner.Caller,
+    take edit: Edit,
+) -> Result[codebase.Ref, String] {
+    Ok(save_edit(mut tx, t, edit) ?=> |why| reason(why))
+}
+
+pub fn review(
+    tx: store.Tx,
+    t: Tables,
+    take request: evidence.Request,
+) -> Result[runner.Answer[Result[evidence.Comparison, String]], Capacity] {
+    let value = match evidence.compare(tx, t.code, t.intent, request) {
+        Ok(take report) => Ok(take report),
+        Error(Store(Full(Allocation(c)))) => return Error(c),
+        Error(why) => Error(reason(why)),
+    }
+    Ok(runner.Answer(value: take value, covers: runner.covers()))
+}
+
+pub fn register(mut reg: runner.Registry[(), Tables]) -> Result[(), runner.RegisterError] {
+    runner.transact_recovered(mut reg, code.describe(save), 16777216, runner.DEFAULT_STEPS)?
+    runner.query(mut reg, code.describe(review), runner.slots(), 67108864, runner.DEFAULT_STEPS)
+}

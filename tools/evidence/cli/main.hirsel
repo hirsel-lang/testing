@@ -7,12 +7,12 @@ fn report(
     member: String,
     prior: u64,
     current: u64,
-) -> Result[Comparison, codebase.Error] waits {
+) -> Result[evidence.Comparison, codebase.Error] waits {
     let pin = codebase.pinned(d, clock, 67108864)?
     codebase.inspect(
         pin,
         1099511627776,
-        scoped fn(tx: store.Tx, s: codebase.Schema) -> Result[Comparison, codebase.Error] {
+        scoped fn(tx: store.Tx, s: codebase.Schema) -> Result[evidence.Comparison, codebase.Error] {
             compare(tx, s, project, member, prior, current)
         },
     )

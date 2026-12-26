@@ -1,0 +1,65 @@
+type Claims: codec {
+    claims: List[evidence.Claim],
+}
+
+fn fixture(
+    tx: store.Tx,
+    s: codebase.Schema,
+    project: String,
+    member: String,
+    edition: u64,
+) -> Result[(evidence.Intent, Option[String]), codebase.Error] {
+    let ed = codebase.read_edition(tx, s, edition)?
+    if ed.project != project {
+        return Error(Foreign(edition))
+    }
+    let mut intent = evidence.Intent(
+        project: clone(project),
+        member: clone(member),
+        edition,
+        obligations: [],
+    )
+    let name = if member == "." {
+        "claims.json"
+    } else {
+        "\(member)/claims.json"
+    }
+    let limits = codebase.default_limits()
+    let Some(entry) = codebase.read_path(tx, s, ed.root, name, limits)? else {
+        return Ok((take intent, None))
+    }
+    let Leaf(kind: Regular, id: id, size: size) = entry else {
+        return Error(InvalidPath(name))
+    }
+    if size > 262144 {
+        return Error(Failed("claims.json exceeds 256 KiB"))
+    }
+    let data = codebase.read_blob_bytes(tx, s, id, limits)?
+    let text = string.from_utf8(take data) ?=> |_| Failed("expected UTF-8 claims")
+    let format: std.json.Format[Claims] = result.unwrap(std.json.typed())
+    let Claims(
+        take claims,
+    ) = std.json.from_string_in_scope(format, text) ?=> |_| Failed("invalid claims.json")
+    for take claim in take claims {
+        let canonical = std.json.text(claim) ?=> |_| Failed("cannot encode claim")
+        let revision = std.digest.sha256_hex(string.as_bytes(canonical))
+        list.push(mut intent.obligations, evidence.Obligation(revision, claim: take claim))
+    }
+    Ok((take intent, Some(std.digest.to_hex(id))))
+}
+
+fn compare(
+    tx: store.Tx,
+    s: codebase.Schema,
+    project: String,
+    member: String,
+    prior: u64,
+    current: u64,
+) -> Result[evidence.Comparison, codebase.Error] {
+    let (take left, take old) = fixture(tx, s, project, member, prior)?
+    let (take right, take new) = fixture(tx, s, project, member, current)?
+    let mut report = evidence.compare_inputs(tx, s, left, right)?
+    report.prior.claims_sha256 = take old
+    report.current.claims_sha256 = take new
+    Ok(take report)
+}

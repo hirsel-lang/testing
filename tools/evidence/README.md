@@ -13,7 +13,7 @@ Use a relative Store directory, or `.` from inside it. The optional package
 path defaults to `.` and can name a workspace member such as `packages/list`.
 
 ```sh
-hirsel build . -o evidence
+hirsel build cli -o evidence
 tool="$PWD/evidence"
 cd "$PROJECT_DIRECTORY"
 "$tool" data list 7 8 packages/list > comparison.json
@@ -64,8 +64,10 @@ to the requirement, rationale, selector, test path or source. An edited check
 or requirement keeps its own review status even when the new run passes.
 
 * The newest applicable test attempt wins, including a failure. The tool
-  inspects the newest 64 receipts per edition. `older_receipts_omitted` marks
-  a partial history. Jobs with `--exact` apply only to named selectors.
+  reads pages of four in descending receipt order until every selector has
+  an attempt or the edition is exhausted. It retains only selected jobs.
+  `receipts_examined` counts rows considered. Jobs with `--exact` apply only
+  to named selectors. An incomplete newer attempt supersedes an older pass.
   Inspect `attempts` for the precise platform, flags, profile and toolchain.
 * A pass needs matching edition, root, root lock, compiler identity and a
   consistent successful Hirsel v2 test report with one matching row.
@@ -73,21 +75,26 @@ or requirement keeps its own review status even when the new run passes.
   contradictory results, timeouts and skipped checks cannot give a pass.
   Repeated matching rows are ambiguous. A failed job with no test body is
   incomplete. Its compiler error is available when the diagnostics decode.
-* `stale` means a prior pass has no applicable current attempt in the window.
+* `stale` means a prior pass has no applicable current attempt.
   Even identical roots need distinct edition receipts. The tool never
   transfers a pass across editions on its own.
 * `unchanged_check_passed` describes the recorded check. A declared path helps review the
   source. Neither it nor a compiler cache hit establishes requirement coverage,
   a complete dependency graph or the original execution behind a cache hit.
 
-## Reproduce the disk-backed example
+The caller sets the transaction step and memory budgets. A budget failure
+aborts the comparison. Each side supports up to 128 obligations and 256 KiB
+of encoded intent, 256 KiB per test source read for a diff, and 8 MiB of
+selected diagnostics. The CLI accepts claims files up to 256 KiB.
+
+## Reproduce the file-based example
 
 The focused law creates a temporary list project, records controlled receipts,
 closes the writer, and compares editions through the public pinned reader.
 It checks the edited assertion, malformed evidence, stale identical roots,
-claim changes and cache attribution.
+claim changes, cache attribution and an eligible receipt behind 70 unrelated jobs.
 
 ```sh
-hirsel test . --all --exact hirsel.ai/evidence@0/main/stored_obligations \
+hirsel test cli --all --exact hirsel.ai/evidence_cli@0/main/stored_obligations \
   --grant Fs --grant Clock --grant Random --grant Tasks
 ```

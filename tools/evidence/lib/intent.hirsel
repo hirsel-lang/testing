@@ -1,0 +1,179 @@
+pub type Claim: codec + key + shareable + send {
+    id: String,
+    requirement: String,
+    why: String,
+    selector: String,
+    test: String,
+}
+
+pub type Obligation: codec + key + shareable + send {
+    revision: String,
+    claim: Claim,
+}
+
+pub type Intent: codec + key + shareable + send {
+    project: String,
+    member: String,
+    edition: codebase.EditionId,
+    obligations: List[Obligation],
+}
+
+pub type Request: codec + shareable + send {
+    project: String,
+    member: String,
+    prior: codebase.EditionId,
+    current: codebase.EditionId,
+}
+
+type Reference: codec + key + shareable + send {
+    id: String,
+    revision: String,
+}
+
+type Definition = (String, String, String, String)
+
+type Binding = (String, String, codebase.EditionId)
+
+pub opaque type Schema: shareable + send {
+    definitions: store.Table[Definition, Claim],
+    bindings: store.Table[Binding, List[Reference]],
+}
+
+pub fn declare_schema(mut d: store.Declare) -> Result[Schema, store.Error] {
+    let definitions: store.TableDecl[
+        Definition,
+        Claim,
+    ] = store.declare_table(mut d, "evidence.definitions")?
+    let bindings: store.TableDecl[
+        Binding,
+        List[Reference],
+    ] = store.declare_table(mut d, "evidence.bindings")?
+    Ok(Schema(
+        definitions: store.finish(mut d, take definitions)?,
+        bindings: store.finish(mut d, take bindings)?,
+    ))
+}
+
+fn checked_edition(
+    tx: store.Tx,
+    code: codebase.Schema,
+    project: String,
+    member: String,
+    edition: codebase.EditionId,
+) -> Result[codebase.Edition, codebase.Error] {
+    if member != "." && !std.path.is_valid(member) {
+        return Error(InvalidPath(clone(member)))
+    }
+    let ed = codebase.read_edition(tx, code, edition)?
+    if ed.project != project {
+        return Error(Foreign(edition))
+    }
+    Ok(take ed)
+}
+
+fn validate(intent: Intent) -> Result[(), codebase.Error] {
+    if list.len(intent.obligations) > 128 {
+        return Error(Failed("at most 128 obligations per member"))
+    }
+    let size = std.codec.encoded_len(std.codec.of(), intent) ?=> |_| Failed("invalid intent")
+    if size > 262144 {
+        return Error(Failed("intent exceeds 256 KiB"))
+    }
+    let mut ids: List[String] = []
+    for obligation in intent.obligations {
+        let row = view obligation.claim
+        if string.is_empty(std.string.trim(obligation.revision))
+            || string.is_empty(std.string.trim(row.id))
+            || string.is_empty(std.string.trim(row.selector))
+            || string.is_empty(std.string.trim(row.requirement))
+            || string.is_empty(std.string.trim(row.why))
+            || !std.path.is_valid(row.test)
+            || list.contains(ids, row.id) {
+            return Error(Failed("empty, duplicate or invalid obligation: \(row.id)"))
+        }
+        list.push(mut ids, clone(row.id))
+    }
+    Ok(())
+}
+
+pub fn record(
+    mut tx: store.Tx,
+    code: codebase.Schema,
+    s: Schema,
+    intent: Intent,
+) -> Result[(), codebase.Error] {
+    let _ = checked_edition(tx, code, intent.project, intent.member, intent.edition)?
+    validate(intent)?
+    let binding = (clone(intent.project), clone(intent.member), intent.edition)
+    let mut refs: List[Reference] = []
+    for row in intent.obligations {
+        let key = (
+            clone(intent.project),
+            clone(intent.member),
+            clone(row.claim.id),
+            clone(row.revision),
+        )
+        if let Some(existing) = store.fetch(tx, s.definitions, key) ?=> Store {
+            if existing != row.claim {
+                return Error(Failed("revision already defined: \(row.claim.id)@\(row.revision)"))
+            }
+        } else {
+            store.put(mut tx, s.definitions, key, row.claim) ?=> Store
+        }
+        list.push(mut refs, Reference(id: clone(row.claim.id), revision: clone(row.revision)))
+    }
+    if let Some(existing) = store.fetch(tx, s.bindings, binding) ?=> Store {
+        if existing != refs {
+            return Error(Failed("intent already recorded for edition \(intent.edition)"))
+        }
+        return Ok(())
+    }
+    store.put(mut tx, s.bindings, binding, refs) ?=> Store
+    Ok(())
+}
+
+pub fn read(
+    tx: store.Tx,
+    code: codebase.Schema,
+    s: Schema,
+    project: String,
+    member: String,
+    edition: codebase.EditionId,
+) -> Result[Option[Intent], codebase.Error] {
+    let _ = checked_edition(tx, code, project, member, edition)?
+    let binding = (clone(project), clone(member), edition)
+    let Some(refs) = store.fetch(tx, s.bindings, binding) ?=> Store else {
+        return Ok(None)
+    }
+    let mut obligations: List[Obligation] = []
+    for row in refs {
+        let key = (clone(project), clone(member), clone(row.id), clone(row.revision))
+        let Some(take claim) = store.fetch(tx, s.definitions, key) ?=> Store else {
+            return Error(Failed("unresolved obligation: \(row.id)@\(row.revision)"))
+        }
+        list.push(mut obligations, Obligation(revision: clone(row.revision), claim: take claim))
+    }
+    Ok(Some(Intent(
+        project: clone(project),
+        member: clone(member),
+        edition,
+        obligations: take obligations,
+    )))
+}
+
+pub fn compare(
+    tx: store.Tx,
+    code: codebase.Schema,
+    s: Schema,
+    request: Request,
+) -> Result[Comparison, codebase.Error] {
+    let Some(take prior) = read(tx, code, s, request.project, request.member, request.prior)? else {
+        return Error(Failed("no recorded intent for edition \(request.prior)"))
+    }
+    let Some(
+        take current,
+    ) = read(tx, code, s, request.project, request.member, request.current)? else {
+        return Error(Failed("no recorded intent for edition \(request.current)"))
+    }
+    compare_inputs(tx, code, prior, current)
+}
