@@ -165,6 +165,28 @@ fn text_diff_hunk() -> Result[(), String] {
     Ok(())
 }
 
+@test
+fn first_line_counts_only_newlines_before_each_mismatch() -> Result[(), String] {
+    let mut prefix = string.new()
+    let mut line = 1u64
+    for i in 0u64 .. 65 {
+        let left = "\(prefix)\n\n12345678"
+        let right = "\(prefix)x\n12345678"
+        assert(first_line(left, right) == Some(line))
+        assert(first_line(right, left) == Some(line))
+        assert(first_line(prefix, left) == Some(line))
+        assert(first_line(left, prefix) == Some(line))
+        assert(first_line(prefix, prefix) == None)
+        if i % 3 == 0 {
+            string.push_char(mut prefix, '\n')
+            line += 1
+        } else {
+            string.push_char(mut prefix, 'a')
+        }
+    }
+    Ok(())
+}
+
 fn draw_bytes(mut state: u64, most: u64) -> Bytes {
     let mut out: Bytes = list.new()
     let n = next(mut state) % (most + 1)

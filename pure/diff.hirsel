@@ -351,6 +351,23 @@ fn line(mut out: String, mark: String, s: String) {
     }
 }
 
+fn common_prefix(left: Bytes, right: Bytes) -> u64 {
+    let size = order.min(list.len(left), list.len(right))
+    let mut i: u64 = 0
+    while size - i >= 8 {
+        let a: u64 = list.word_le(left, i)
+        let b: u64 = list.word_le(right, i)
+        if a != b {
+            return i + int.widen(int.trailing_zeros(a ^ b)) / 8
+        }
+        i += 8
+    }
+    while i < size && left[i] == right[i] {
+        i += 1
+    }
+    i
+}
+
 /// The 1-based line of `left` where `left` and `right` first differ, or None when they are
 /// equal. When `left` is a prefix of `right` by whole lines it is the line after `left`'s
 /// last.
@@ -358,18 +375,9 @@ pub fn first_line(left: String, right: String) -> Option[u64] {
     if left == right {
         return None
     }
-    let size = order.min(string.byte_len(left), string.byte_len(right))
     let l = string.as_bytes(left)
-    let r = string.as_bytes(right)
-    let mut number: u64 = 1
-    let mut i: u64 = 0
-    while i < size && l[i] == r[i] {
-        if l[i] == b'\n' {
-            number += 1
-        }
-        i += 1
-    }
-    Some(number)
+    let first = common_prefix(l, string.as_bytes(right))
+    Some(1 + list.count_byte(l, 0, first, b'\n'))
 }
 
 // The rows a hex diff shows: bytes [lo, hi) of each side, around `first`, the offset of
@@ -382,12 +390,8 @@ type Window: key {
 
 // None when the two sides are equal.
 fn window(left: Bytes, right: Bytes) -> Option[Window] {
-    let shorter = order.min(list.len(left), list.len(right))
-    let mut first: u64 = 0
-    while first < shorter && left[first] == right[first] {
-        first += 1
-    }
-    if first == shorter && list.len(left) == list.len(right) {
+    let first = common_prefix(left, right)
+    if first == list.len(left) && first == list.len(right) {
         return None
     }
     let row = first / ROW
