@@ -1,0 +1,230 @@
+const SELECTOR: String = "example/list@1/laws/order"
+
+const ORDER: String =
+    "{\"id\":\"order\",\"requirement\":\"preserve order\",\"why\":\"stable output\",\"selector\":\"example/list@1/laws/order\",\"test\":\"order.hirsel\"}"
+
+const EXTRA: String =
+    "{\"id\":\"size\",\"requirement\":\"preserve length\",\"why\":\"no loss\",\"selector\":\"example/list@1/laws/size\",\"test\":\"size.hirsel\"}"
+
+const REVISED: String =
+    "{\"id\":\"order\",\"requirement\":\"sort\",\"why\":\"canonical output\",\"selector\":\"example/list@1/laws/sort\",\"test\":\"sort.hirsel\"}"
+
+const GREEN: String =
+    "{\"definition\":\"example/list@1/laws/order\",\"source\":\"executed\",\"passed\":true,\"status\":0,\"timed_out\":false}"
+
+const RED: String =
+    "{\"definition\":\"example/list@1/laws/order\",\"source\":\"executed\",\"passed\":false,\"status\":101,\"timed_out\":false,\"failure\":{\"kind\":\"Fail\",\"site\":\"order.hirsel:4:5\",\"detail\":\"order changed\"}}"
+
+fn save(
+    mut db: store.Db,
+    s: codebase.Schema,
+    head: codebase.Ref,
+    claims: String,
+    check: String,
+) -> Result[codebase.Ref, codebase.Error] waits {
+    let mut files: List[codebase.ImportFile] = []
+    for (
+        name,
+        text,
+    ) in [
+        ("pkg/claims.json", "{\"claims\":[\(claims)]}"),
+        ("pkg/order.hirsel", clone(check)),
+        ("hirsel.lock", "locked"),
+    ] {
+        let blob = codebase.stage_blob(mut db, s, string.as_bytes(text), codebase.default_limits())?
+        list.push(
+            mut files,
+            codebase.ImportFile(
+                path: clone(name),
+                next: File(id: blob.id, size: blob.size, executable: false),
+            ),
+        )
+    }
+    let request = codebase.ImportTree(
+        project: "list",
+        target: "main",
+        expected: head,
+        files: take files,
+        author: "ann",
+        message: "save tests",
+        request_key: None,
+    )
+    codebase.import_tree(mut db, s, request, codebase.default_limits())
+}
+
+fn output(head: codebase.Ref, rows: String, ok: bool, passed: u64, cached: u64) -> String {
+    let root = std.digest.to_hex(head.root)
+    let lock = std.digest.sha256_hex(b"locked")
+    let (exit, flag, failed) = if ok {
+        ("0", "true", "0")
+    } else {
+        ("1", "false", "1")
+    }
+    let result = "{\"passed\":\(flag),\"tests\":[\(rows)],\"summary\":{\"passed\":\(passed),\"failed\":\(failed),\"cached\":\(cached),\"timed_out\":0,\"incomplete\":0,\"not_run\":0}}"
+    "{\"v\":2,\"command\":\"test\",\"contract\":\"execute\",\"exit\":\(exit),\"source_tree\":{\"root\":\"\(root)\",\"lock_sha256\":\"\(lock)\",\"toolchain\":\"test-kit\",\"profile\":\"dev\"},\"result\":\(result)}"
+}
+
+fn record(
+    mut db: store.Db,
+    s: codebase.Schema,
+    head: codebase.Ref,
+    member: String,
+    ok: bool,
+    diagnostics: String,
+) -> Result[u64, codebase.Error] waits {
+    let request = codebase.RecordReceipt(
+        edition: head.edition,
+        root: head.root,
+        job: codebase.BuildJob(
+            command: "test",
+            member: clone(member),
+            profile: "dev",
+            platform: "native",
+            flags: ["--all", "--json", "--exact", SELECTOR],
+        ),
+        passed: ok,
+        lock: Some(std.sha256.hash(b"locked")),
+        toolchain: "test-kit",
+        diagnostics: clone(diagnostics),
+        output: None,
+        request_key: None,
+    )
+    codebase.commit(
+        mut db,
+        scoped fn(mut tx: store.Tx) -> Result[u64, codebase.Error] {
+            codebase.record_receipt(mut tx, s, request)
+        },
+    )
+}
+
+fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebase.Error] waits {
+    let opening = store.writer_opening(Directory, 536870912, store.default_settings())
+    let mut db = store.open(tasks, d, clock, r, opening) ?=> Store
+    let s = codebase.open_schema(mut db)?
+    let start = codebase.commit(
+        mut db,
+        scoped fn(mut tx: store.Tx) -> Result[codebase.Ref, codebase.Error] {
+            codebase.create_project(
+                mut tx,
+                s,
+                codebase.CreateProject(
+                    project: "list",
+                    target: "main",
+                    author: "ann",
+                    message: "start",
+                    request_key: None,
+                ),
+            )
+        },
+    )?
+    let a = save(mut db, s, start, ORDER, "assert(got == expected)\n")?
+    let _ = record(mut db, s, a, "pkg", true, output(a, GREEN, true, 1, 0))?
+    let red = record(mut db, s, a, "pkg", false, output(a, RED, false, 0, 0))?
+    let b = save(mut db, s, a, ORDER, "assert(list.len(got) == 2)\n")?
+    let green = record(mut db, s, b, "pkg", true, output(b, GREEN, true, 1, 0))?
+    let _ = record(mut db, s, b, "other", false, output(b, RED, false, 0, 0))?
+    let c = save(mut db, s, b, "\(ORDER),\(EXTRA)", "assert(list.len(got) == 2)\n")?
+    let cached = "{\"definition\":\"\(SELECTOR)\",\"passed\":true,\"source\":\"cached\"}"
+    let _ = record(mut db, s, c, "pkg", true, output(c, cached, true, 0, 1))?
+    let changed = save(mut db, s, c, REVISED, "unused")?
+    let again = save(mut db, s, changed, ORDER, "assert(list.len(got) == 2)\n")?
+    assert(again.root == b.root && again.edition != b.edition)
+    let invalid = save(mut db, s, again, "\(ORDER),\(ORDER)", "unused")?
+    store.close(take db) ?=> Store
+
+    let delta = report(d, clock, "list", "pkg", a.edition, b.edition)?
+    assert(delta.changed_paths == ["pkg/order.hirsel"])
+    let row = view delta.claims[0]
+    assert(row.changes == ["test_source"])
+    assert(row.prior_obligation == "failed_then_passed_after_test_only_edit")
+    let Some(left) = view row.prior else {
+        fail("missing prior")
+    }
+    let Some(right) = view row.current else {
+        fail("missing current")
+    }
+    assert(left.evidence.status == "failed" && left.evidence.receipt == Some(red))
+    assert(right.evidence.status == "passed" && right.evidence.receipt == Some(green))
+    assert(string.contains(option.unwrap(clone(row.test_diff)), "got == expected"))
+    let json = result.unwrap(std.json.text(delta))
+    assert(string.contains(json, "order changed") && string.contains(json, "test-kit"))
+
+    let added = report(d, clock, "list", "pkg", b.edition, c.edition)?
+    assert(added.claims[0].prior_obligation == "unchanged_check_passed")
+    assert(added.claims[1].changes == ["added"])
+    let Some(hit) = view added.claims[0].current else {
+        fail("missing cached check")
+    }
+    assert(hit.evidence.source == Some("cached") && hit.evidence.status == "passed")
+    let revised = report(d, clock, "list", "pkg", c.edition, changed.edition)?
+    assert(
+        revised.claims[0].changes == ["requirement", "why", "selector", "test_path", "test_source"],
+    )
+    assert(revised.claims[0].prior_obligation == "requirement_changed")
+    assert(revised.claims[1].changes == ["removed"])
+    let stale = report(d, clock, "list", "pkg", b.edition, again.edition)?
+    assert(stale.claims[0].prior_obligation == "stale")
+    assert(list.is_empty(stale.current.attempts))
+    let Error(Foreign(_)) = report(d, clock, "other", "pkg", a.edition, b.edition) else {
+        fail("foreign project")
+    }
+    let Error(Failed(_)) = report(d, clock, "list", "pkg", a.edition, invalid.edition) else {
+        fail("duplicate claims")
+    }
+
+    let format: std.json.Format[Diagnostics] = result.unwrap(std.json.interop(IgnoreUnknown))
+    let pin = codebase.pinned(d, clock, 67108864)?
+    codebase.inspect(
+        pin,
+        1099511627776,
+        scoped fn(tx: store.Tx, schema: codebase.Schema) -> Result[(), codebase.Error] {
+            let ed = codebase.read_edition(tx, schema, b.edition)?
+            let recs = codebase.list_receipts_for_edition(tx, schema, b.edition, 2)?
+            let mut receipt = clone(recs[1])
+            let wrong =
+                "{\"definition\":\"other\",\"passed\":true,\"source\":\"executed\",\"status\":0,\"timed_out\":false}"
+            for bad in [
+                "{}",
+                output(b, "", true, 0, 0),
+                output(b, wrong, true, 1, 0),
+                output(b, "\(GREEN),\(GREEN)", true, 2, 0),
+                output(b, GREEN, true, 0, 1),
+                output(a, GREEN, true, 1, 0),
+                output(
+                    b, "{\"definition\":\"\(SELECTOR)\",\"passed\":true,\"not_run\":true}",
+                    true,
+                    1,
+                    0,
+                ),
+            ] {
+                receipt.diagnostics = clone(bad)
+                let attempt = attempt(receipt, ed, delta.current.lock_sha256, format)
+                assert(evidence([take attempt], SELECTOR).status != "passed")
+            }
+            receipt.diagnostics = output(b, GREEN, true, 1, 0)
+            receipt.toolchain = "different"
+            assert(
+                attempt(receipt, ed, delta.current.lock_sha256, format).issue
+                    == Some("compiler_identity_mismatch"),
+            )
+            receipt.toolchain = "test-kit"
+            receipt.lock = None
+            assert(
+                attempt(receipt, ed, delta.current.lock_sha256, format).issue
+                    == Some("missing_or_mismatched_lock"),
+            )
+            Ok(())
+        },
+    )
+}
+
+@test
+fn stored_obligations(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), String] waits {
+    testing.scratch.with_dir(
+        d,
+        scoped fn(temp: Dir) -> Result[(), String] waits {
+            exercise(temp, clock, r, tasks) ?=> |_| "cannot compare stored editions"
+            Ok(())
+        },
+    )
+}

@@ -1,0 +1,217 @@
+type SourceTree: codec {
+    root: String,
+    base: Option[String],
+    lock_sha256: Option[String],
+    toolchain: String,
+    profile: String,
+}
+
+type Failure: codec {
+    kind: String,
+    site: Option[String],
+    detail: Option[String],
+}
+
+type Body: codec {
+    definition: String,
+    passed: bool,
+    source: Option[String],
+    status: Option[u64],
+    timed_out: Option[bool],
+    incomplete: Option[bool],
+    not_run: Option[bool],
+    failure: Option[Failure],
+}
+
+type Summary: codec {
+    passed: u64,
+    failed: u64,
+    cached: u64,
+    timed_out: u64,
+    incomplete: u64,
+    not_run: u64,
+}
+
+type Run: codec {
+    passed: bool,
+    tests: List[Body],
+    summary: Summary,
+}
+
+type Problem: codec {
+    code: String,
+    message: String,
+}
+
+type Diagnostics: codec {
+    v: u64,
+    command: String,
+    contract: String,
+    exit: u64,
+    source_tree: SourceTree,
+    result: Option[Run],
+    error: Option[Problem],
+}
+
+type Attempt: codec {
+    id: u64,
+    edition: u64,
+    root: String,
+    job: codebase.BuildJob,
+    lock_sha256: Option[String],
+    toolchain: String,
+    job_passed: bool,
+    compiler: Option[Diagnostics],
+    issue: Option[String],
+}
+
+type Evidence: codec {
+    status: String,
+    receipt: Option[u64],
+    source: Option[String],
+}
+
+fn hex(id: Option[codebase.Digest]) -> Option[String] {
+    if let Some(found) = id {
+        return Some(std.digest.to_hex(found))
+    }
+    None
+}
+
+fn problem(receipt: codebase.Receipt, doc: Diagnostics, lock: Option[String]) -> Option[String] {
+    let tree = view doc.source_tree
+    if doc.v != 2
+        || doc.command != "test"
+        || doc.contract != "execute"
+        || tree.root != std.digest.to_hex(receipt.root)
+        || tree.profile != receipt.job.profile
+        || tree.toolchain != receipt.toolchain
+        || (doc.exit == 0) != receipt.passed {
+        return Some("compiler_identity_mismatch")
+    }
+    if lock == None || tree.lock_sha256 != lock || hex(receipt.lock) != lock {
+        return Some("missing_or_mismatched_lock")
+    }
+    let Some(run) = view doc.result else {
+        return Some("no_test_result")
+    }
+    if run.passed != receipt.passed {
+        return Some("inconsistent_result")
+    }
+    if run.passed {
+        let summary = run.summary
+        if summary.failed != 0
+            || summary.timed_out != 0
+            || summary.incomplete != 0
+            || summary.not_run != 0
+            || option.is_some(doc.error) {
+            return Some("inconsistent_summary")
+        }
+        let mut cached = 0u64
+        for row in run.tests {
+            if !row.passed
+                || row.incomplete == Some(true)
+                || row.not_run == Some(true)
+                || row.timed_out == Some(true)
+                || option.is_some(row.failure) {
+                return Some("inconsistent_test")
+            }
+            if row.source == Some("cached") {
+                cached += 1
+            }
+        }
+        if summary.cached != cached || summary.passed != list.len(run.tests) - cached {
+            return Some("inconsistent_summary")
+        }
+    }
+    None
+}
+
+fn attempt(
+    receipt: codebase.Receipt,
+    edition: codebase.Edition,
+    lock: Option[String],
+    format: std.json.Format[Diagnostics],
+) -> Attempt {
+    let mut item = Attempt(
+        id: receipt.id,
+        edition: receipt.edition,
+        root: std.digest.to_hex(receipt.root),
+        job: clone(receipt.job),
+        lock_sha256: hex(receipt.lock),
+        toolchain: clone(receipt.toolchain),
+        job_passed: receipt.passed,
+        compiler: None,
+        issue: None,
+    )
+    if receipt.edition != edition.id || receipt.root != edition.root {
+        item.issue = Some("wrong_edition_or_root")
+    } else if let Ok(take doc) = std.json.from_string_in_scope(format, receipt.diagnostics) {
+        item.issue = problem(receipt, doc, lock)
+        item.compiler = Some(take doc)
+    } else {
+        item.issue = Some("unreadable_diagnostics")
+    }
+    take item
+}
+
+fn asks(flags: List[String], selector: String) -> bool {
+    let mut exact = false
+    for i in 0u64 .. list.len(flags) {
+        if flags[i] == "--exact" {
+            exact = true
+            if i + 1 < list.len(flags) && flags[i + 1] == selector {
+                return true
+            }
+        }
+    }
+    !exact
+}
+
+fn verdict(row: Body, job_passed: bool) -> String {
+    if row.not_run == Some(true) || row.incomplete == Some(true) || row.timed_out == Some(true) {
+        return "incomplete"
+    }
+    if row.source == Some("executed") && row.timed_out == Some(false) {
+        if !row.passed && !job_passed {
+            return "failed"
+        }
+        if row.passed && job_passed && row.status == Some(0) {
+            return "passed"
+        }
+    }
+    if row.source == Some("cached") && row.passed && job_passed && row.status == None {
+        return "passed"
+    }
+    "incomplete"
+}
+
+fn evidence(attempts: List[Attempt], selector: String) -> Evidence {
+    for item in attempts {
+        if !asks(item.job.flags, selector) {
+            continue
+        }
+        let mut found = Evidence(status: "incomplete", receipt: Some(item.id), source: None)
+        if option.is_some(item.issue) {
+            return take found
+        }
+        if let Some(doc) = view item.compiler {
+            if let Some(run) = view doc.result {
+                let mut matches = 0u64
+                for row in run.tests {
+                    if row.definition == selector {
+                        matches += 1
+                        found.source = clone(row.source)
+                        found.status = verdict(row, item.job_passed)
+                    }
+                }
+                if matches > 1 {
+                    found.status = "ambiguous"
+                    found.source = None
+                }
+            }
+        }
+        return take found
+    }
+    Evidence(status: "missing", receipt: None, source: None)
+}

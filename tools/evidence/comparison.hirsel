@@ -1,0 +1,335 @@
+type Claim: codec {
+    id: String,
+    requirement: String,
+    why: String,
+    selector: String,
+    test: String,
+}
+
+type Claims: codec {
+    claims: List[Claim],
+}
+
+type Snapshot: codec {
+    edition: u64,
+    root: String,
+    author: String,
+    message: String,
+    parents: List[u64],
+    claims_sha256: Option[String],
+    lock_sha256: Option[String],
+    attempts: List[Attempt],
+    older_receipts_omitted: bool,
+}
+
+type Observation: codec {
+    claim: Claim,
+    test_sha256: Option[String],
+    evidence: Evidence,
+}
+
+type Delta: codec {
+    id: String,
+    changes: List[String],
+    prior: Option[Observation],
+    current: Option[Observation],
+    test_diff: Option[String],
+    prior_obligation: String,
+}
+
+type Comparison: codec {
+    project: String,
+    member: String,
+    prior: Snapshot,
+    current: Snapshot,
+    changed_paths: List[String],
+    claims: List[Delta],
+}
+
+type Side {
+    snapshot: Snapshot,
+    claims: List[Observation],
+}
+
+fn path(member: String, file: String) -> String {
+    if member == "." {
+        clone(file)
+    } else {
+        "\(member)/\(file)"
+    }
+}
+
+fn file_id(
+    tx: store.Tx,
+    s: codebase.Schema,
+    root: codebase.Digest,
+    name: String,
+) -> Result[Option[codebase.Digest], codebase.Error] {
+    match codebase.read_path(tx, s, root, name, codebase.default_limits())? {
+        Some(Leaf(kind: Link, ..)) => Error(InvalidPath(clone(name))),
+        Some(Leaf(id: id, ..)) => Ok(Some(id)),
+        Some(_) => Error(InvalidPath(clone(name))),
+        None => Ok(None),
+    }
+}
+
+fn text_of(
+    tx: store.Tx,
+    s: codebase.Schema,
+    id: codebase.Digest,
+) -> Result[String, codebase.Error] {
+    let data = codebase.read_blob_bytes(tx, s, id, codebase.default_limits())?
+    Ok(string.from_utf8(take data) ?=> |_| Failed("expected UTF-8 claims or test source"))
+}
+
+fn declarations(
+    tx: store.Tx,
+    s: codebase.Schema,
+    id: Option[codebase.Digest],
+) -> Result[List[Claim], codebase.Error] {
+    let Some(found) = id else {
+        return Ok([])
+    }
+    let format: std.json.Format[Claims] = result.unwrap(std.json.typed())
+    let Claims(
+        take claims,
+    ) = std.json.from_string_in_scope(format, text_of(tx, s, found)?)
+        ?=> |_| Failed("invalid claims.json")
+    let mut ids: List[String] = []
+    for row in claims {
+        if string.is_empty(std.string.trim(row.id))
+            || string.is_empty(std.string.trim(row.selector))
+            || string.is_empty(std.string.trim(row.requirement))
+            || string.is_empty(std.string.trim(row.why))
+            || !std.path.is_valid(row.test)
+            || list.contains(ids, row.id) {
+            return Error(Failed("empty, duplicate or invalid claim: \(row.id)"))
+        }
+        list.push(mut ids, clone(row.id))
+    }
+    Ok(take claims)
+}
+
+fn read_side(
+    tx: store.Tx,
+    s: codebase.Schema,
+    ed: codebase.Edition,
+    member: String,
+    format: std.json.Format[Diagnostics],
+) -> Result[Side, codebase.Error] {
+    let manifest = file_id(tx, s, ed.root, path(member, "claims.json"))?
+    let lock = hex(file_id(tx, s, ed.root, "hirsel.lock")?)
+    let receipts = codebase.list_receipts_for_edition(tx, s, ed.id, 65)?
+    let mut attempts: List[Attempt] = []
+    for i in 0u64 .. list.len(receipts) {
+        let rec = view receipts[i]
+        if i < 64 && rec.job.command == "test" && rec.job.member == member {
+            list.push(mut attempts, attempt(rec, ed, lock, format))
+        }
+    }
+    let mut claims: List[Observation] = []
+    let rows = declarations(tx, s, manifest)?
+    for row in rows {
+        let source = file_id(tx, s, ed.root, path(member, row.test))?
+        list.push(
+            mut claims,
+            Observation(
+                claim: clone(row),
+                test_sha256: hex(source),
+                evidence: evidence(attempts, row.selector),
+            ),
+        )
+    }
+    Ok(Side(
+        snapshot: Snapshot(
+            edition: ed.id,
+            root: std.digest.to_hex(ed.root),
+            author: clone(ed.author),
+            message: clone(ed.message),
+            parents: clone(ed.parents),
+            claims_sha256: hex(manifest),
+            lock_sha256: take lock,
+            attempts: take attempts,
+            older_receipts_omitted: list.len(receipts) > 64,
+        ),
+        claims: take claims,
+    ))
+}
+
+fn observation(side: Side, id: String) -> Option[Observation] {
+    for row in side.claims {
+        if row.claim.id == id {
+            return Some(clone(row))
+        }
+    }
+    None
+}
+
+fn same_job_and_environment(
+    prior: Snapshot,
+    old: Evidence,
+    current: Snapshot,
+    new: Evidence,
+) -> bool {
+    for a in prior.attempts {
+        if Some(a.id) == old.receipt {
+            for b in current.attempts {
+                if Some(b.id) == new.receipt {
+                    return a.job == b.job
+                        && a.lock_sha256 == b.lock_sha256
+                        && a.toolchain == b.toolchain
+                }
+            }
+        }
+    }
+    false
+}
+
+fn compare_claim(
+    tx: store.Tx,
+    s: codebase.Schema,
+    before: Side,
+    after: Side,
+    id: String,
+    member: String,
+    paths: List[String],
+) -> Result[Delta, codebase.Error] {
+    let prior = observation(before, id)
+    let current = observation(after, id)
+    let mut changes: List[String] = []
+    let mut diff: Option[String] = None
+    let mut review = "unknown"
+    if let Some(old) = view prior {
+        if let Some(new) = view current {
+            let a = view old.claim
+            let b = view new.claim
+            if a.requirement != b.requirement {
+                list.push(mut changes, "requirement")
+            }
+            if a.why != b.why {
+                list.push(mut changes, "why")
+            }
+            if a.selector != b.selector {
+                list.push(mut changes, "selector")
+            }
+            if a.test != b.test {
+                list.push(mut changes, "test_path")
+            }
+            if old.test_sha256 != new.test_sha256 {
+                list.push(mut changes, "test_source")
+                if let Some(left) = view old.test_sha256 {
+                    if let Some(right) = view new.test_sha256 {
+                        diff = Some(testing.diff.text(
+                            text_of(tx, s, result.unwrap(std.digest.from_hex(left)))?,
+                            text_of(tx, s, result.unwrap(std.digest.from_hex(right)))?,
+                        ))
+                    }
+                }
+            }
+            if a.requirement != b.requirement {
+                review = "requirement_changed"
+            } else if old.test_sha256 == None || new.test_sha256 == None {
+                review = "source_unavailable"
+            } else if a.selector != b.selector
+                || a.test != b.test
+                || old.test_sha256 != new.test_sha256 {
+                review = "review_changed_check"
+                if paths == [path(member, b.test)]
+                    && a.selector == b.selector
+                    && a.test == b.test
+                    && old.evidence.status == "failed"
+                    && new.evidence.status == "passed"
+                    && old.evidence.source == Some("executed")
+                    && new.evidence.source == Some("executed")
+                    && same_job_and_environment(
+                        before.snapshot,
+                        old.evidence,
+                        after.snapshot,
+                        new.evidence,
+                    ) {
+                    review = "failed_then_passed_after_test_only_edit"
+                }
+            } else if new.evidence.status == "missing" && old.evidence.status == "passed" {
+                review = "stale"
+            } else if new.evidence.status == "passed" {
+                review = "unchanged_check_passed"
+            } else if new.evidence.status == "failed" {
+                review = "unchanged_check_failed"
+            } else {
+                review = clone(new.evidence.status)
+            }
+        } else {
+            list.push(mut changes, "removed")
+            review = "removed"
+        }
+    } else {
+        list.push(mut changes, "added")
+        review = "no_prior_claim"
+    }
+    Ok(Delta(
+        id: clone(id),
+        changes: take changes,
+        prior: take prior,
+        current: take current,
+        test_diff: take diff,
+        prior_obligation: take review,
+    ))
+}
+
+fn compare(
+    tx: store.Tx,
+    s: codebase.Schema,
+    project: String,
+    member: String,
+    prior: u64,
+    current: u64,
+) -> Result[Comparison, codebase.Error] {
+    if member != "." && !std.path.is_valid(member) {
+        return Error(InvalidPath(clone(member)))
+    }
+    let left = codebase.read_edition(tx, s, prior)?
+    let right = codebase.read_edition(tx, s, current)?
+    if left.project != project {
+        return Error(Foreign(prior))
+    }
+    if right.project != project {
+        return Error(Foreign(current))
+    }
+    let mut paths: List[String] = []
+    let differences = codebase.diff_roots(tx, s, left.root, right.root, codebase.default_limits())?
+    for row in differences {
+        list.push(mut paths, string.from_utf8(clone(row.path)) ?=> |_| Failed("non-UTF-8 path"))
+    }
+    let format: std.json.Format[Diagnostics] = result.unwrap(std.json.interop(IgnoreUnknown))
+    let before = read_side(tx, s, left, member, format)?
+    let after = read_side(tx, s, right, member, format)?
+    let mut ids: List[String] = []
+    for row in before.claims {
+        list.push(mut ids, clone(row.claim.id))
+    }
+    for row in after.claims {
+        if !list.contains(ids, row.claim.id) {
+            list.push(mut ids, clone(row.claim.id))
+        }
+    }
+    list.sort(
+        mut ids,
+        fn(a: String, b: String) -> Order {
+            list.compare_bytes(string.as_bytes(a), string.as_bytes(b))
+        },
+    )
+    let mut deltas: List[Delta] = []
+    for id in ids {
+        list.push(mut deltas, compare_claim(tx, s, before, after, id, member, paths)?)
+    }
+    let Side(snapshot: take old, ..) = take before
+    let Side(snapshot: take new, ..) = take after
+    Ok(Comparison(
+        project: clone(project),
+        member: clone(member),
+        prior: take old,
+        current: take new,
+        changed_paths: take paths,
+        claims: take deltas,
+    ))
+}

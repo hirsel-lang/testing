@@ -1,0 +1,63 @@
+const USAGE: String = "usage: evidence STORE PROJECT PRIOR_EDITION CURRENT_EDITION [MEMBER]"
+
+fn report(
+    d: Dir,
+    clock: Clock,
+    project: String,
+    member: String,
+    prior: u64,
+    current: u64,
+) -> Result[Comparison, codebase.Error] waits {
+    let pin = codebase.pinned(d, clock, 67108864)?
+    codebase.inspect(
+        pin,
+        1099511627776,
+        scoped fn(tx: store.Tx, s: codebase.Schema) -> Result[Comparison, codebase.Error] {
+            compare(tx, s, project, member, prior, current)
+        },
+    )
+}
+
+fn run(argv: Args, d: Dir, clock: Clock, out: Stdout) -> Result[(), codebase.Error] waits {
+    let Some(store_path) = args.get(argv, 0) else {
+        return Error(Failed(USAGE))
+    }
+    if store_path == "--help" {
+        return Ok(stdout.write_line(out, USAGE) ?=> |_| Failed("cannot write usage"))
+    }
+    if args.len(argv) < 4 || args.len(argv) > 5 {
+        return Error(Failed(USAGE))
+    }
+    let project = option.unwrap(args.get(argv, 1))
+    let prior: u64 = int.parse_uint(option.unwrap(args.get(argv, 2)), 10) ?=> |_| Failed(USAGE)
+    let current: u64 = int.parse_uint(option.unwrap(args.get(argv, 3)), 10) ?=> |_| Failed(USAGE)
+    let member = match args.get(argv, 4) {
+        Some(name) => clone(name),
+        None => ".",
+    }
+    let db = if store_path == "." {
+        d
+    } else {
+        host.open_dir(d, clone(store_path)) ?=> |_| Failed("cannot open Store directory")
+    }
+    let result = report(db, clock, project, member, prior, current)?
+    let json = std.json.text(result) ?=> |_| Failed("cannot encode comparison")
+    stdout.write_line(out, json) ?=> |_| Failed("cannot write comparison")
+    Ok(())
+}
+
+pub fn main(argv: Args, d: Dir, clock: Clock, out: Stdout, err: Stderr) -> Result[(), Exit] waits {
+    if let Error(why) = run(argv, d, clock, out) {
+        let detail = match why {
+            Failed(message) => clone(message),
+            Foreign(id) => "edition \(id) belongs to another project",
+            NoEdition(id) => "unknown edition \(id)",
+            InvalidPath(name) => "invalid path or non-file: \(name)",
+            Store(_) => "cannot read Store",
+            _ => "cannot read edition or receipts",
+        }
+        let _ = stderr.write_line(err, "evidence: \(detail)")
+        return Error(Exit(status: 1))
+    }
+    Ok(())
+}
