@@ -56,7 +56,7 @@ pub fn declare_schema(mut d: store.Declare) -> Result[Schema, store.Error] {
 
 fn checked_edition(
     tx: store.Tx,
-    code: codebase.Schema,
+    code: codebase.Reads,
     project: String,
     member: String,
     edition: codebase.EditionId,
@@ -98,7 +98,7 @@ fn validate(intent: Intent) -> Result[(), codebase.Error] {
 
 pub fn record(
     mut tx: store.Tx,
-    code: codebase.Schema,
+    code: codebase.Reads,
     s: Schema,
     intent: Intent,
 ) -> Result[(), codebase.Error] {
@@ -134,7 +134,7 @@ pub fn record(
 
 pub fn read(
     tx: store.Tx,
-    code: codebase.Schema,
+    code: codebase.Reads,
     s: Schema,
     project: String,
     member: String,
@@ -163,7 +163,7 @@ pub fn read(
 
 pub fn compare(
     tx: store.Tx,
-    code: codebase.Schema,
+    code: codebase.Reads,
     s: Schema,
     request: Request,
 ) -> Result[Comparison, codebase.Error] {

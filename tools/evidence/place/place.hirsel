@@ -1,11 +1,13 @@
 pub type Tables: shareable + send {
-    code: codebase.Schema,
+    writer: codebase.Schema,
+    access: codebase.Reads,
     intent: evidence.Schema,
 }
 
 pub fn schema(mut d: store.Declare) -> Result[Tables, store.Error] {
-    let code = codebase.declare_schema(mut d)?
-    Ok(Tables(code: take code, intent: evidence.declare_schema(mut d)?))
+    let writer = codebase.declare_schema(mut d)?
+    let access = codebase.reads(writer)
+    Ok(Tables(writer: take writer, access: take access, intent: evidence.declare_schema(mut d)?))
 }
 
 pub type Edit: codec {
@@ -18,7 +20,7 @@ pub type Edit: codec {
 fn begin(mut tx: store.Tx, t: Tables, project: String) -> Result[codebase.Ref, codebase.Error] {
     let head = codebase.create_project(
         mut tx,
-        t.code,
+        t.writer,
         codebase.CreateProject(
             project: clone(project),
             target: "main",
@@ -29,7 +31,7 @@ fn begin(mut tx: store.Tx, t: Tables, project: String) -> Result[codebase.Ref, c
     )?
     codebase.open_change(
         mut tx,
-        t.code,
+        t.writer,
         codebase.OpenChange(
             project: clone(project),
             change: "draft",
@@ -42,13 +44,22 @@ fn begin(mut tx: store.Tx, t: Tables, project: String) -> Result[codebase.Ref, c
 
 fn save_edit(mut tx: store.Tx, t: Tables, edit: Edit) -> Result[codebase.Ref, codebase.Error] {
     let base = match edit.expected {
-        Some(head) => head,
+        Some(head) => {
+            let ed = codebase.read_edition(tx, t.access, head.edition)?
+            if ed.project != edit.project {
+                return Error(Foreign(head.edition))
+            }
+            if ed.root != head.root {
+                return Error(WrongRoot(edition: head.edition, root: head.root))
+            }
+            head
+        },
         None => begin(mut tx, t, edit.project)?,
     }
     let limits = codebase.default_limits()
     let path = view edit.obligation.claim.test
-    let old = codebase.read_path(tx, t.code, base.root, path, limits)?
-    let file = codebase.put_blob(mut tx, t.code, string.as_bytes(edit.source), limits)?
+    let old = codebase.read_path(tx, t.access, base.root, path, limits)?
+    let file = codebase.put_blob(mut tx, t.writer, string.as_bytes(edit.source), limits)?
     let request = codebase.EditChange(
         project: clone(edit.project),
         change: "draft",
@@ -64,12 +75,12 @@ fn save_edit(mut tx: store.Tx, t: Tables, edit: Edit) -> Result[codebase.Ref, co
         message: "Update \(edit.obligation.claim.id) check",
         request_key: None,
     )
-    let Saved(saved) = codebase.edit_change(mut tx, t.code, request, limits)? else {
+    let Saved(saved) = codebase.edit_change(mut tx, t.writer, request, limits)? else {
         return Error(Failed("stale draft"))
     }
     evidence.record(
         mut tx,
-        t.code,
+        t.access,
         t.intent,
         evidence.Intent(
             project: clone(edit.project),
@@ -104,7 +115,7 @@ pub fn review(
     t: Tables,
     take request: evidence.Request,
 ) -> Result[runner.Answer[Result[evidence.Comparison, String]], Capacity] {
-    let value = match evidence.compare(tx, t.code, t.intent, request) {
+    let value = match evidence.compare(tx, t.access, t.intent, request) {
         Ok(take report) => Ok(take report),
         Error(Store(Full(Allocation(c)))) => return Error(c),
         Error(why) => Error(reason(why)),

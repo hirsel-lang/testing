@@ -106,6 +106,7 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
     let opening = store.writer_opening(Directory, 536870912, store.default_settings())
     let mut db = store.open(tasks, d, clock, r, opening) ?=> Store
     let s = codebase.open_schema(mut db)?
+    let access = codebase.reads(s)
     let start = codebase.commit(
         mut db,
         scoped fn(mut tx: store.Tx) -> Result[codebase.Ref, codebase.Error] {
@@ -140,7 +141,7 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
     ] {
         bad_receipt.diagnostics = clone(bad)
         let id = append(mut db, s, bad_receipt)?
-        let found = latest(db, s, b)?
+        let found = latest(db, access, b)?
         let Some(row) = view found.claims[0].current else {
             fail("missing row")
         }
@@ -149,11 +150,11 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
     bad_receipt.diagnostics = output(b, GREEN, true, 1, 0)
     bad_receipt.toolchain = "different"
     let _ = append(mut db, s, bad_receipt)?
-    assert(latest(db, s, b)?.current.attempts[0].issue == Some("compiler_identity_mismatch"))
+    assert(latest(db, access, b)?.current.attempts[0].issue == Some("compiler_identity_mismatch"))
     bad_receipt.toolchain = "test-kit"
     bad_receipt.lock = None
     let _ = append(mut db, s, bad_receipt)?
-    assert(latest(db, s, b)?.current.attempts[0].issue == Some("missing_or_mismatched_lock"))
+    assert(latest(db, access, b)?.current.attempts[0].issue == Some("missing_or_mismatched_lock"))
     let green = append(mut db, s, request(b, "pkg", true, output(b, GREEN, true, 1, 0)))?
     let _ = append(mut db, s, request(b, "other", false, output(b, RED, false, 0, 0)))?
     let mut noise = request(b, "pkg", true, output(b, GREEN, true, 1, 0))
@@ -223,7 +224,7 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
 
 fn latest(
     db: store.Db,
-    s: codebase.Schema,
+    s: codebase.Reads,
     head: codebase.Ref,
 ) -> Result[evidence.Comparison, codebase.Error] waits {
     codebase.look(

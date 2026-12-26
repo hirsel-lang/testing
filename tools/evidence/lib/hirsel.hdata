@@ -14,10 +14,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/codebase",
                 major: 0,
-                root: "sha256:f4fd2aecc41ce2a727089cb122cac840276b97351119e90a3f28f57cfa15551e",
+                root: "sha256:9b79600a53f2aa8b316f1d4d09e29a7965250ddc25927922504c5d9f6d42735c",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/codebase",
-                    rev: "860c4ed776d9ceb946f532c8091181eeb2e116b2",
+                    rev: "9f2344a759af9e9ae99d4669f67b38f615f1e274",
                     dir: Some("core"),
                 ),
                 authority: [Dir, Clock, Tasks],

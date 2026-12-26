@@ -8,26 +8,35 @@ does not depend on these packages.
 
 ## Embed in a Place
 
-Compose both declarations in the application's schema. The handles are opaque.
+Bind both declarations in the application's schema. The host retains the
+Codebase writer for edits and derives `codebase.Reads` once per binding.
 
 ```hirsel
 pub type Tables: shareable + send {
-    code: codebase.Schema,
+    writer: codebase.Schema,
+    access: codebase.Reads,
     intent: evidence.Schema,
 }
 
 pub fn schema(mut d: store.Declare) -> Result[Tables, store.Error] {
-    let code = codebase.declare_schema(mut d)?
-    Ok(Tables(code: take code, intent: evidence.declare_schema(mut d)?))
+    let writer = codebase.declare_schema(mut d)?
+    let access = codebase.reads(writer)
+    Ok(Tables(writer: take writer, access: take access, intent: evidence.declare_schema(mut d)?))
 }
 ```
+
+Only pass `t.access` and the application's own `t.intent` to evidence functions,
+including on a mutable transaction. Codebase reads span all projects in
+the Store. The host selects the project and checks the edition and root
+before looking up edit paths. The library checks project membership before
+recording, reading or comparing declarations.
 
 After a guarded edit returns `Saved(saved)`, record the complete intent for
 this member in the **same** transaction. Propagate any error to abort the
 transaction. The following example takes one typed `evidence.Obligation`.
 
 ```hirsel
-evidence.record(mut tx, t.code, t.intent, evidence.Intent(
+evidence.record(mut tx, t.access, t.intent, evidence.Intent(
     project: clone(edit.project),
     member: ".",
     edition: saved.edition,
@@ -42,9 +51,9 @@ list of references. Repeating an identical write succeeds. Reusing a revision
 with different fields or rewriting a binding fails. A new revision may
 describe a changed requirement, rationale or check even with the same ID.
 
-In a query, `evidence.read(tx, t.code, t.intent, project, member, edition)`
+In a query, `evidence.read(tx, t.access, t.intent, project, member, edition)`
 returns the application's record. An absent binding is distinct from an
-explicitly empty list. `evidence.compare(tx, t.code, t.intent, request)`
+explicitly empty list. `evidence.compare(tx, t.access, t.intent, request)`
 requires both bindings and returns a typed `Comparison`. Its `Request` names
 the project, member, prior and current editions. Both reads use the caller's
 snapshot, without a filesystem capability, process, or additional Store.
@@ -64,8 +73,14 @@ hirsel test place --all --exact local/evidence_place@0/place/one_store \
 
 ## Read an existing file-based project
 
-The CLI uses `codebase.pinned` and a single read-only query. It only uses the
-file convention below and never consults or populates application tables.
+The CLI uses `codebase.pinned` for a standalone Codebase Store. Its single
+`codebase.inspect` callback receives a read transaction and `codebase.Reads`.
+For a mixed Store use the host's bound handles and transaction, as above.
+If the host needs a separate pin, pass its reader, snapshot and bound access
+to `codebase.pin_snapshot` from that same Store.
+
+The CLI reads the file convention below and never consults or populates
+application tables.
 Each declaration's revision is the SHA-256 of its canonical typed JSON.
 The CLI prints a JSON comparison. A failed check is data in that report.
 An error exit means the comparison itself failed.

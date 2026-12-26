@@ -31,11 +31,17 @@ fn write(
             if abort {
                 let Some(
                     row,
-                ) = evidence.read(tx, t.code, t.intent, "list", ".", head.edition)
+                ) = evidence.read(tx, t.access, t.intent, "list", ".", head.edition)
                     ?=> |why| reason(why) else {
                     fail("joint write missing inside transaction")
                 }
                 assert(row.obligations == [clone(edit.obligation)])
+                let mut foreign = clone(row)
+                foreign.project = "other"
+                let Error(Foreign(id)) = evidence.record(mut tx, t.access, t.intent, foreign) else {
+                    fail("bound a foreign edition")
+                }
+                assert(id == head.edition)
                 return Error("cancel application edit")
             }
             Ok(head)
@@ -78,6 +84,9 @@ fn joined(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] waits
         ) -> Result[(codebase.Ref, codebase.Ref), store.Error] waits {
             let first = change(None, "v1", "stable output", "assert(got == expected)\n")
             let a = result.unwrap(write(mut db, t, first, false)?)
+            let mut foreign = change(Some(a), "v1", "other project", "assert(false)\n")
+            foreign.project = "other"
+            assert(write(mut db, t, foreign, false)? == Error("foreign edition \(a.edition)"))
             let altered = change(Some(a), "v1", "changed rationale", "assert(true)\n")
             assert(write(mut db, t, altered, false)? == Error("revision already defined: order@v1"))
             let cancelled = change(Some(a), "v2", "discarded rationale", "assert(false)\n")
@@ -136,16 +145,23 @@ fn joined(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] waits
                     assert(right.revision == "v2" && right.claim.why == "keep ties stable")
                     assert(right.evidence.status == "missing")
                     assert(
-                        result.unwrap(codebase.read_change(tx, t.code, "list", "draft")).tip == b,
+                        result.unwrap(codebase.read_change(tx, t.access, "list", "draft")).tip == b,
                     )
                     let Error(
                         Foreign(_),
-                    ) = evidence.read(tx, t.code, t.intent, "other", ".", a.edition) else {
+                    ) = evidence.read(tx, t.access, t.intent, "other", ".", a.edition) else {
                         fail("foreign intent")
                     }
                     assert(
                         result
-                            .unwrap(evidence.read(tx, t.code, t.intent, "list", "other", a.edition))
+                            .unwrap(evidence.read(
+                            tx,
+                            t.access,
+                            t.intent,
+                            "list",
+                            "other",
+                            a.edition,
+                        ))
                             == None,
                     )
                     true

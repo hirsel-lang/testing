@@ -50,7 +50,7 @@ fn path(member: String, file: String) -> String {
 
 fn file_id(
     tx: store.Tx,
-    s: codebase.Schema,
+    s: codebase.Reads,
     root: codebase.Digest,
     name: String,
 ) -> Result[Option[codebase.Digest], codebase.Error] {
@@ -62,11 +62,7 @@ fn file_id(
     }
 }
 
-fn text_of(
-    tx: store.Tx,
-    s: codebase.Schema,
-    id: codebase.Digest,
-) -> Result[String, codebase.Error] {
+fn text_of(tx: store.Tx, s: codebase.Reads, id: codebase.Digest) -> Result[String, codebase.Error] {
     if codebase.read_blob_size(tx, s, id)? > 262144 {
         return Error(Failed("test source diff exceeds 256 KiB per file"))
     }
@@ -76,7 +72,7 @@ fn text_of(
 
 fn read_side(
     tx: store.Tx,
-    s: codebase.Schema,
+    s: codebase.Reads,
     ed: codebase.Edition,
     intent: Intent,
     format: std.json.Format[Diagnostics],
@@ -145,7 +141,7 @@ fn same_job_and_environment(
 
 fn compare_claim(
     tx: store.Tx,
-    s: codebase.Schema,
+    s: codebase.Reads,
     before: Side,
     after: Side,
     id: String,
@@ -241,7 +237,7 @@ fn compare_claim(
 
 pub fn compare_inputs(
     tx: store.Tx,
-    s: codebase.Schema,
+    s: codebase.Reads,
     prior: Intent,
     current: Intent,
 ) -> Result[Comparison, codebase.Error] {

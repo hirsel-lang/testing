@@ -218,7 +218,7 @@ fn evidence(attempts: List[Attempt], selector: String) -> Evidence {
 
 fn select_attempts(
     tx: store.Tx,
-    s: codebase.Schema,
+    s: codebase.Reads,
     ed: codebase.Edition,
     intent: Intent,
     lock: Option[String],

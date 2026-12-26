@@ -4,7 +4,7 @@ type Claims: codec {
 
 fn fixture(
     tx: store.Tx,
-    s: codebase.Schema,
+    s: codebase.Reads,
     project: String,
     member: String,
     edition: u64,
@@ -50,7 +50,7 @@ fn fixture(
 
 fn compare(
     tx: store.Tx,
-    s: codebase.Schema,
+    s: codebase.Reads,
     project: String,
     member: String,
     prior: u64,
