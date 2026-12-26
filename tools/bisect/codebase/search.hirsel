@@ -1,0 +1,121 @@
+pub type Search: codec + key + shareable + send {
+    project: String,
+    tip: u64,
+    member: String,
+    selector: String,
+    toolchain: String,
+    lock: codebase.Digest,
+}
+
+pub type Evidence: codec + key + shareable + send {
+    receipt: u64,
+    observation: bisect.Observation,
+}
+
+pub opaque type Tables: shareable + send {
+    evidence: store.Table[Search, List[Evidence]],
+    progress: store.Table[Search, bisect.Plan],
+}
+
+pub fn declare(mut d: store.Declare) -> Result[Tables, store.Error] {
+    let facts: store.TableDecl[
+        Search,
+        List[Evidence],
+    ] = store.declare_table(mut d, "bisect.observations")?
+    let plans: store.TableDecl[Search, bisect.Plan] = store.declare_table(mut d, "bisect.progress")?
+    Ok(Tables(
+        evidence: store.finish(mut d, take facts)?,
+        progress: store.finish(mut d, take plans)?,
+    ))
+}
+
+pub fn observations(
+    tx: store.Tx,
+    tables: Tables,
+    search: Search,
+) -> Result[Option[List[Evidence]], store.Error] {
+    store.fetch(tx, tables.evidence, search)
+}
+
+pub fn progress(
+    tx: store.Tx,
+    tables: Tables,
+    search: Search,
+) -> Result[Option[bisect.Plan], store.Error] {
+    store.fetch(tx, tables.progress, search)
+}
+
+pub type Error: send =
+    Store(store.Error)
+    | Read(codebase.Error)
+    | Invalid(bisect.Invalid)
+    | WrongProject
+    | InvalidHistory
+    | TooManyReceipts
+
+fn save(
+    mut tx: store.Tx,
+    tables: Tables,
+    search: Search,
+    graph: List[bisect.Revision],
+    evidence: List[Evidence],
+) -> Result[bisect.Plan, Error] {
+    let mut facts: List[bisect.Observation] = list.with_capacity(list.len(evidence))
+    for item in evidence {
+        list.push(mut facts, clone(item.observation))
+    }
+    let next = bisect.plan(graph, facts) ?=> Invalid
+    store.put(mut tx, tables.evidence, search, evidence) ?=> Store
+    store.put(mut tx, tables.progress, search, next) ?=> Store
+    Ok(take next)
+}
+
+pub fn refresh(
+    mut tx: store.Tx,
+    access: codebase.Reads,
+    tables: Tables,
+    search: Search,
+) -> Result[bisect.Plan, Error] {
+    let target = job(search)
+    let mut pending: List[u64] = [search.tip]
+    let mut seen: Map[u64, bool] = map.new()
+    map.insert(mut seen, search.tip, true)
+    let mut graph: List[bisect.Revision] = []
+    let mut evidence: List[Evidence] = []
+    let mut edges = 0u64
+    let mut remaining = bisect.MAX_OBSERVATIONS
+    while let Some(id) = list.pop(mut pending) {
+        let edition = codebase.read_edition(tx, access, id) ?=> Read
+        if edition.project != search.project {
+            return Error(WrongProject)
+        }
+        if edition.id != id {
+            return Error(InvalidHistory)
+        }
+        if list.len(edition.parents) > bisect.MAX_PARENTS - edges {
+            return Error(Invalid(TooManyParents))
+        }
+        edges += list.len(edition.parents)
+        for parent in edition.parents {
+            if parent >= id {
+                return Error(InvalidHistory)
+            }
+            if !map.contains(seen, parent) {
+                if map.len(seen) == bisect.MAX_REVISIONS {
+                    return Error(Invalid(TooManyRevisions))
+                }
+                list.push(mut pending, parent)
+                map.insert(mut seen, parent, true)
+            }
+        }
+        collect(tx, access, search, target, edition, mut remaining, mut evidence)?
+        list.push(mut graph, bisect.Revision(id, parents: clone(edition.parents)))
+    }
+    list.sort(
+        mut evidence,
+        fn(a: Evidence, b: Evidence) -> Order {
+            order.compare(a.receipt, b.receipt)
+        },
+    )
+    save(mut tx, tables, search, graph, evidence)
+}

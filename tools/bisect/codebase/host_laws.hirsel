@@ -1,0 +1,144 @@
+type Host {
+    writer: codebase.Schema,
+    own: bisect_codebase.Tables,
+}
+
+fn schema(mut d: store.Declare) -> Result[Host, store.Error] {
+    Ok(Host(writer: codebase.declare_schema(mut d)?, own: bisect_codebase.declare(mut d)?))
+}
+
+fn diagnostic(root: String, lock: String, source: String, name: String, timeout: bool) -> String {
+    let mut out = "{\"v\":2,\"command\":\"test\",\"exit\":0,"
+    string.push(mut out, "\"source_tree\":{\"root\":\"\(root)\",\"profile\":\"dev\",")
+    string.push(mut out, "\"toolchain\":\"test-kit\",\"lock_sha256\":\"\(lock)\"},")
+    string.push(mut out, "\"result\":{\"impact_complete\":true,\"passed\":true,\"tests\":[{")
+    string.push(mut out, "\"definition\":\"\(name)\",\"source\":\"\(source)\",")
+    string.push(mut out, "\"passed\":true,\"status\":0,\"timed_out\":\(std.show.text(timeout))}]}}")
+    take out
+}
+
+@test
+fn select_only_executed_receipts_from_this_project(
+    c: Clock,
+    r: Random,
+) -> Result[(), codebase.Error] waits {
+    let mut db = store.memory(
+        c,
+        r,
+        store.writer_opening(Memory, 536870912, store.default_settings()),
+    )
+        ?=> Store
+    let host = store.bind_declaration(mut db, Migrate, schema) ?=> Store
+    let access = codebase.reads(host.writer)
+    let query = bisect_codebase.Search(
+        project: "demo",
+        tip: 1,
+        member: ".",
+        selector: "demo/law",
+        toolchain: "test-kit",
+        lock: std.sha256.hash(b"lock"),
+    )
+    codebase.commit(
+        mut db,
+        scoped fn(mut tx: store.Tx) -> Result[(), codebase.Error] {
+            let head = codebase.create_project(
+                mut tx,
+                host.writer,
+                codebase.CreateProject(
+                    project: "demo",
+                    target: "main",
+                    author: "test",
+                    message: "baseline",
+                    request_key: None,
+                ),
+            )?
+            let root = std.digest.to_hex(head.root)
+            let lock = std.digest.to_hex(query.lock)
+            let good = diagnostic(root, lock, "executed", query.selector, false)
+            for i in 0u64 .. 10 {
+                let mut item = codebase.RecordReceipt(
+                    edition: head.edition,
+                    root: head.root,
+                    job: codebase.BuildJob(
+                        command: "test",
+                        member: ".",
+                        platform: "native",
+                        profile: "dev",
+                        flags: ["--all", "--json", "--exact", clone(query.selector)],
+                    ),
+                    toolchain: clone(query.toolchain),
+                    lock: Some(query.lock),
+                    output: None,
+                    diagnostics: clone(good),
+                    passed: true,
+                    request_key: None,
+                )
+                match i {
+                    1 => {
+                        item.job.member = "other"
+                    },
+                    2 => {
+                        item.diagnostics = diagnostic(root, lock, "cached", query.selector, false)
+                    },
+                    3 => {
+                        item.diagnostics = diagnostic(root, lock, "executed", query.selector, true)
+                    },
+                    4 => {
+                        item.diagnostics = diagnostic(root, lock, "executed", "demo/other", false)
+                    },
+                    5 => {
+                        item.diagnostics = "{"
+                    },
+                    6 => {
+                        item.job.flags = ["--all", "--json", "--exact", "demo/other"]
+                    },
+                    7 => {
+                        item.lock = None
+                    },
+                    8 => {
+                        item.passed = false
+                    },
+                    9 => {
+                        item.toolchain = "different"
+                    },
+                    _ => (),
+                }
+                let _ = codebase.record_receipt(mut tx, host.writer, item)?
+            }
+            let mut foreign = clone(query)
+            foreign.project = "other"
+            let Error(
+                WrongProject,
+            ) = bisect_codebase.refresh(mut tx, access, host.own, foreign) else {
+                fail("wrong project accepted")
+            }
+            assert((bisect_codebase.observations(tx, host.own, foreign) ?=> Store) == None)
+            assert((bisect_codebase.progress(tx, host.own, foreign) ?=> Store) == None)
+            let next = bisect_codebase.refresh(mut tx, access, host.own, query)
+                ?=> |_| Failed("search failed")
+            assert(next == NeedBad)
+            Ok(())
+        },
+    )?
+    codebase.look(
+        db,
+        scoped fn(tx: store.Tx) -> Result[(), codebase.Error] {
+            let Some(rows) = bisect_codebase.observations(tx, host.own, query) ?=> Store else {
+                fail("no rows")
+            }
+            assert(
+                rows
+                    == [
+                        bisect_codebase.Evidence(
+                            receipt: 1,
+                            observation: bisect.Observation(id: 1, verdict: Good),
+                        ),
+                    ],
+            )
+            assert((bisect_codebase.progress(tx, host.own, query) ?=> Store) == Some(NeedBad))
+            Ok(())
+        },
+    )?
+    store.close(take db) ?=> Store
+    Ok(())
+}

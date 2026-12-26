@@ -1,0 +1,45 @@
+pkg_v1.Package(
+    name: "hirsel.ai/bisect_codebase",
+    version: "0.1.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("search.hirsel", "bisect_codebase"), ("receipts.hirsel", "bisect_codebase")],
+    dependencies: [
+        (
+            "bisect",
+            Published(
+                package: "hirsel.ai/bisect",
+                major: 1,
+                root: "sha256:9812d56468db029f2efcb83f5718f1d855348dc34bf1949cf682738aed53850f",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/testing",
+                    rev: "c27f2b5a4550994e9a1b6e4f8f36606206f2296a",
+                    dir: Some("tools/bisect"),
+                ),
+                authority: [],
+            ),
+        ),
+        (
+            "codebase",
+            Published(
+                package: "hirsel.ai/codebase",
+                major: 0,
+                root: "sha256:9b79600a53f2aa8b316f1d4d09e29a7965250ddc25927922504c5d9f6d42735c",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/codebase",
+                    rev: "9f2344a759af9e9ae99d4669f67b38f615f1e274",
+                    dir: Some("core"),
+                ),
+                authority: [Dir, Clock, Tasks],
+            ),
+        ),
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("store", Toolchain(package: "store", major: 1, authority: [])),
+    ],
+    tests: Some(Tests(
+        sources: [("laws.hirsel", "bisect_codebase"), ("host_laws.hirsel", "host_laws")],
+        root_limit: Some(1073741824),
+        grants: [Clock, Random],
+        runs: [],
+    )),
+)

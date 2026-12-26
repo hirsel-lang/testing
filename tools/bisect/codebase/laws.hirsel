@@ -1,0 +1,88 @@
+@test
+fn abort_discards_both_rows(c: Clock, r: Random) -> Result[(), Error] waits {
+    let mut db = store.memory(
+        c,
+        r,
+        store.writer_opening(Memory, 536870912, store.default_settings()),
+    )
+        ?=> Store
+    let tables = store.bind_declaration(mut db, Migrate, declare) ?=> Store
+    let query = Search(
+        project: "demo",
+        tip: 3,
+        member: ".",
+        selector: "demo/test",
+        toolchain: "kit",
+        lock: std.sha256.hash(b"lock"),
+    )
+    let graph: List[
+        bisect.Revision,
+    ] = [
+        bisect.Revision(id: 1, parents: []),
+        bisect.Revision(id: 2, parents: [1]),
+        bisect.Revision(id: 3, parents: [2]),
+    ]
+    let mut facts: List[
+        Evidence,
+    ] = [
+        Evidence(receipt: 4, observation: bisect.Observation(id: 1, verdict: Good)),
+        Evidence(receipt: 5, observation: bisect.Observation(id: 3, verdict: Bad)),
+    ]
+    let first = store.run_scoped(
+        mut db,
+        Some(1000000000),
+        scoped fn(mut tx: store.Tx) -> Result[(), Error] {
+            let next = save(mut tx, tables, query, graph, facts)?
+            assert(next == Probe(bisect.Split(id: 2, if_bad: 1, if_good: 1, candidates: [2, 3])))
+            Ok(())
+        },
+    )
+        ?=> Store
+    let Committed(_) = first else {
+        fail("initial commit failed")
+    }
+    let previous = clone(facts)
+    list.push(mut facts, Evidence(receipt: 6, observation: bisect.Observation(id: 2, verdict: Bad)))
+    let attempt = store.run_scoped(
+        mut db,
+        Some(1000000000),
+        scoped fn(mut tx: store.Tx) -> Result[(), Error] {
+            assert(save(mut tx, tables, query, graph, facts)? == Found(2))
+            let Some(read_back) = observations(tx, tables, query) ?=> Store else {
+                fail("missing observations")
+            }
+            let Some(step) = progress(tx, tables, query) ?=> Store else {
+                fail("missing progress")
+            }
+            assert(read_back == facts && step == Found(2))
+            Error(Invalid(Cycle))
+        },
+    )
+        ?=> Store
+    let Aborted(undone) = attempt else {
+        fail("caller failed to abort")
+    }
+    let Invalid(Cycle) = undone.value else {
+        fail("unexpected abort")
+    }
+    let check = store.run_scoped(
+        mut db,
+        Some(1000000000),
+        scoped fn(mut tx: store.Tx) -> Result[(), Error] {
+            let Some(kept) = observations(tx, tables, query) ?=> Store else {
+                fail("lost observations")
+            }
+            let Some(Probe(split)) = progress(tx, tables, query) ?=> Store else {
+                fail("lost original probe")
+            }
+            assert(kept == previous && split.id == 2 && split.candidates == [2u64, 3u64])
+            Ok(())
+        },
+    )
+        ?=> Store
+    let Committed(_) = check else {
+        fail("rollback lost the original rows")
+    }
+    store.close(take db) ?=> Store
+    Ok(())
+}

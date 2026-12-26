@@ -1,0 +1,105 @@
+fn job(search: Search) -> codebase.BuildJob {
+    codebase.BuildJob(
+        command: "test",
+        member: clone(search.member),
+        platform: "native",
+        profile: "dev",
+        flags: ["--all", "--json", "--exact", clone(search.selector)],
+    )
+}
+
+fn executed(
+    doc: std.json.Json,
+    search: Search,
+    row: codebase.Receipt,
+) -> Result[bool, std.json.FieldError] {
+    if std.json.u64_field(doc, "v")? != 2 || std.json.text_field(doc, "command")? != "test" {
+        return Ok(false)
+    }
+    let source = std.json.object_field(doc, "source_tree")?
+    let result = std.json.object_field(doc, "result")?
+    let tests = std.json.array_field(result, "tests")?
+    let Some(test) = std.json.array_get(tests, 0) else {
+        return Ok(false)
+    }
+    if std.json.array_len(tests) != Some(1)
+        || std.json.text_field(source, "root")? != std.digest.to_hex(row.root)
+        || std.json.text_field(source, "toolchain")? != search.toolchain
+        || std.json.text_field(source, "lock_sha256")? != std.digest.to_hex(search.lock)
+        || std.json.text_field(source, "profile")? != row.job.profile
+        || !std.json.bool_field(result, "impact_complete")?
+        || std.json.bool_field(result, "passed")? != row.passed
+        || std.json.text_field(test, "definition")? != search.selector
+        || std.json.text_field(test, "source")? != "executed"
+        || std.json.bool_field(test, "passed")? != row.passed
+        || std.json.bool_field(test, "timed_out")? {
+        return Ok(false)
+    }
+    let exit = std.json.u64_field(doc, "exit")?
+    let status = std.json.u64_field(test, "status")?
+    if row.passed {
+        return Ok(exit == 0 && status == 0)
+    }
+    let failure = std.json.object_field(test, "failure")?
+    Ok(exit == 1 && status != 0 && std.json.text_field(failure, "kind")? == "Fail")
+}
+
+fn matches(
+    search: Search,
+    target: codebase.BuildJob,
+    edition: codebase.Edition,
+    row: codebase.Receipt,
+) -> bool {
+    if row.edition != edition.id
+        || row.root != edition.root
+        || row.job != target
+        || row.toolchain != search.toolchain
+        || row.lock != Some(search.lock) {
+        return false
+    }
+    region r {
+        let Ok(doc) = std.json.parse(r, row.diagnostics) else {
+            return false
+        }
+        let Ok(valid) = executed(doc, search, row) else {
+            return false
+        }
+        return valid
+    }
+}
+
+fn collect(
+    tx: store.Tx,
+    access: codebase.Reads,
+    search: Search,
+    target: codebase.BuildJob,
+    edition: codebase.Edition,
+    mut remaining: u64,
+    mut evidence: List[Evidence],
+) -> Result[(), Error] {
+    let mut after: Option[u64] = None
+    loop {
+        let page = codebase.list_receipts_page(tx, access, edition.id, after, 4) ?=> Read
+        if list.len(page.receipts) > remaining {
+            return Error(TooManyReceipts)
+        }
+        remaining -= list.len(page.receipts)
+        for row in page.receipts {
+            if matches(search, target, edition, row) {
+                let observation = bisect.Observation(
+                    id: edition.id,
+                    verdict: if row.passed {
+                        Good
+                    } else {
+                        Bad
+                    },
+                )
+                list.push(mut evidence, Evidence(receipt: row.id, observation))
+            }
+        }
+        after = page.next_cursor
+        if after == None {
+            return Ok(())
+        }
+    }
+}
