@@ -25,13 +25,15 @@ fn scrub(text: String, replacement: String, end_of: fn(String, u64) -> u64) -> S
     take out
 }
 
-fn escape_end(text: String, i: u64) -> u64 {
-    let b = string.as_bytes(text)
+fn escape_end(b: Bytes, i: u64) -> u64 {
     let n = list.len(b)
-    if b[i] != 27 || i + 1 == n {
+    if i + 1 == n {
         return i
     }
     let kind = b[i + 1]
+    if kind < 0x20 || kind > 0x7e {
+        return i
+    }
     let mut j = i + 2
     if kind == b']' || kind == b'P' || kind == b'X' || kind == b'^' || kind == b'_' {
         while j < n {
@@ -72,7 +74,36 @@ fn escape_end(text: String, i: u64) -> u64 {
 
 /// Strip complete ESC sequences, including CSI colors and OSC hyperlinks.
 pub fn strip_ansi(text: String) -> String {
-    scrub(text, "", escape_end)
+    let b = string.as_bytes(text)
+    let n = list.len(b)
+    let mut out = string.new()
+    let mut start = 0u64
+    let mut i = 0u64
+    while i < n {
+        if b[i] != 27 {
+            let Some(at) = list.find_byte(b, i + 1, n, 27) else {
+                break
+            }
+            i = at
+        }
+        let end = escape_end(b, i)
+        if end == i {
+            i += 1
+            continue
+        }
+        if start < i {
+            string.push(mut out, string.slice(text, start, i))
+        }
+        start = end
+        i = end
+    }
+    if start == 0 {
+        return string.from(text)
+    }
+    if start < n {
+        string.push(mut out, string.slice(text, start, n))
+    }
+    take out
 }
 
 fn word(c: u8) -> bool {
