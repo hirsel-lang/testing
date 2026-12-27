@@ -46,11 +46,26 @@ pub fn write_tree(dir: Dir, files: List[File]) -> Result[(), String] waits {
             match std.dir.create_dir(dir, string.slice(f.path, 0, end)) {
                 Ok(()) => {},
                 Error(Exists) => {},
-                Error(NotFound) => { let err: IoError = NotFound; return Error("create parent of \(f.path): \(std.show.text(err))") },
-                Error(Denied) => { let err: IoError = Denied; return Error("create parent of \(f.path): \(std.show.text(err))") },
-                Error(Closed) => { let err: IoError = Closed; return Error("create parent of \(f.path): \(std.show.text(err))") },
-                Error(Other(code)) => { let err: IoError = Other(code); return Error("create parent of \(f.path): \(std.show.text(err))") },
-                Error(NoSpace) => { let err: IoError = NoSpace; return Error("create parent of \(f.path): \(std.show.text(err))") },
+                Error(NotFound) => {
+                    let err: IoError = NotFound;
+                    return Error("create parent of \(f.path): \(std.show.text(err))")
+                },
+                Error(Denied) => {
+                    let err: IoError = Denied;
+                    return Error("create parent of \(f.path): \(std.show.text(err))")
+                },
+                Error(Closed) => {
+                    let err: IoError = Closed;
+                    return Error("create parent of \(f.path): \(std.show.text(err))")
+                },
+                Error(Other(code)) => {
+                    let err: IoError = Other(code);
+                    return Error("create parent of \(f.path): \(std.show.text(err))")
+                },
+                Error(NoSpace) => {
+                    let err: IoError = NoSpace;
+                    return Error("create parent of \(f.path): \(std.show.text(err))")
+                },
             }
             start = end + 1
         }

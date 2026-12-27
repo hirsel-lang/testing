@@ -435,7 +435,9 @@ fn verify(p: receipt.Package, name: String) -> Result[(), String] {
                 row.name == "lru/with_get_mut"
                     || row.name == "radix/prefix_values"
                     || row.name == "roaring/for_each"
-            ) && a == CALLBACK && b == 0,
+            )
+                && a == CALLBACK
+                && b == 0,
             "verify" => (a | b) == CALLBACK,
             "schema_codegen" => a == CALLBACK && b == 0,
             "source" => row.name == "lex/excerpt" && a == CALLBACK && b == 0,
