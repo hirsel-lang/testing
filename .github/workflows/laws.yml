@@ -91,6 +91,8 @@ jobs:
         hirsel.ai/testing_pure@0/vectors_laws/deterministic_bytes
         hirsel.ai/testing_pure@0/vectors_laws/invalid_fixtures_report_the_source_line
         hirsel.ai/testing_pure@0/vectors_laws/records_and_pairs_preserve_order_and_empty_values
+        hirsel.ai/testing@0/diff/first_line_counts_only_newlines_before_each_mismatch
+        hirsel.ai/testing_pure@0/diff/first_line_counts_only_newlines_before_each_mismatch
       floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":28,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":16,"tools/consumer":5,"tools/serve":2}'
       checks: |
         hirsel compute parity pure --export hirsel.ai/testing_pure@0/parity/sweep --input ""
