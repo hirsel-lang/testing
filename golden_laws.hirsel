@@ -20,12 +20,26 @@ fn golden_difference_fails_at_first_differing_line(
             assert(line == 2)
             assert(diff == "@@ -1,3 +1,3 @@\n alpha\n-beta\n+BETA\n gamma\n")
         },
-        _ => return Error(string.from("a changed second line must be Differs at line 2")),
+        Ok(..)
+            | Error(
+                golden.Differs(..)
+                    | golden.Missing(..)
+                    | golden.Unreadable(..)
+                    | golden.Unrenderable(..)
+                    | golden.BadName(..),
+            ) => return Error(string.from("a changed second line must be Differs at line 2")),
     }
     // A value that ends early differs at the line after its last.
     match golden.text(cases, out, "other", "alpha\nbeta\n") {
         Error(Differs(name: _, line: at, diff: _)) => assert(at == 3),
-        _ => return Error(string.from("a missing third line must be Differs at line 3")),
+        Ok(..)
+            | Error(
+                golden.Differs(..)
+                    | golden.Missing(..)
+                    | golden.Unreadable(..)
+                    | golden.Unrenderable(..)
+                    | golden.BadName(..),
+            ) => return Error(string.from("a missing third line must be Differs at line 3")),
     }
     Ok(())
 }
@@ -34,11 +48,25 @@ fn golden_difference_fails_at_first_differing_line(
 fn golden_missing_file_fails(cases: Dir, out: Stdout) -> Result[(), String] waits {
     match golden.text(cases, out, "absent", "anything\n") {
         Error(Missing(name)) => assert(name == "absent"),
-        _ => return Error(string.from("a missing golden file must fail as Missing")),
+        Ok(..)
+            | Error(
+                golden.Differs(..)
+                    | golden.Missing(..)
+                    | golden.Unreadable(..)
+                    | golden.Unrenderable(..)
+                    | golden.BadName(..),
+            ) => return Error(string.from("a missing golden file must fail as Missing")),
     }
     match golden.text(cases, out, "../same", "alpha\nbeta\n") {
         Error(BadName(name: _)) => {},
-        _ => return Error(string.from("a name leaving the directory must be BadName")),
+        Ok(..)
+            | Error(
+                golden.Differs(..)
+                    | golden.Missing(..)
+                    | golden.Unreadable(..)
+                    | golden.Unrenderable(..)
+                    | golden.BadName(..),
+            ) => return Error(string.from("a name leaving the directory must be BadName")),
     }
     Ok(())
 }

@@ -237,7 +237,16 @@ pub fn collect(report: String) -> Result[List[golden.Block], String] {
             let failed = match std.json.find(fields, "passed") {
                 Some(False) => true,
                 Some(True) => false,
-                _ => return Error(string.from("a test row has no boolean `passed`")),
+                None
+                    | Some(
+                        std.json.Null
+                            | std.json.False
+                            | std.json.True
+                            | std.json.Num(..)
+                            | std.json.Str(..)
+                            | std.json.Arr(..)
+                            | std.json.Obj(..),
+                    ) => return Error(string.from("a test row has no boolean `passed`")),
             }
             if !failed {
                 continue

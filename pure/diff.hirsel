@@ -381,7 +381,7 @@ fn only_lines(s: String, mark: String, left_empty: bool) -> String {
 fn is_keep(e: Edit) -> bool {
     match e {
         Keep(_, _) => true,
-        _ => false,
+        Delete(..) | Insert(..) => false,
     }
 }
 
@@ -406,7 +406,7 @@ fn hunk(mut out: String, a: Lines, b: Lines, edits: List[Edit], start: u64, stop
     }
     let (at_left, at_right) = match edits[start] {
         Keep(i, j) => (a.base + i + 1, b.base + j + 1),
-        _ => (a.base + 1, b.base + 1),
+        Delete(..) | Insert(..) => (a.base + 1, b.base + 1),
     }
     // A unified diff names the line before an empty range.
     let l = if left == 0 {
