@@ -424,14 +424,18 @@ fn verify(p: receipt.Package, name: String) -> Result[(), String] {
         return Error("missing exports for \(name)")
     }
     if (conditional && list.is_empty(p.carried))
-        || ((name == "collections" || name == "protoc_gen") && list.len(p.carried) != 1) {
+        || (name == "protoc_gen" && list.len(p.carried) != 1) {
         return Error("unexpected carried export set for \(name)")
     }
     for row in p.carried {
         let a = mask(row.inputs)
         let b = mask(row.outputs)
         let ok = match name {
-            "collections" => row.name == "lru/with_get_mut" && a == CALLBACK && b == 0,
+            "collections" => (
+                row.name == "lru/with_get_mut"
+                    || row.name == "radix/prefix_values"
+                    || row.name == "roaring/for_each"
+            ) && a == CALLBACK && b == 0,
             "verify" => (a | b) == CALLBACK,
             "schema_codegen" => a == CALLBACK && b == 0,
             "source" => row.name == "lex/excerpt" && a == CALLBACK && b == 0,
