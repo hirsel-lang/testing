@@ -166,6 +166,22 @@ fn text_diff_hunk() -> Result[(), String] {
             == "@@ -1,10 +1,10 @@\n-1\n+x\n 2\n 3\n 4\n 5\n 6\n 7\n-8\n+y\n 9\n 10\n",
     )
     assert(text(left, left) == "")
+    // Past 1,024 bytes only the changed part is searched. "foo" ends "afoo", so the common
+    // bytes start a line on one side only. Expected hunks are GNU `diff -U3` output.
+    let mut long = string.new()
+    for _ in 0u64 .. 300 {
+        string.push(mut long, "p\n")
+    }
+    let mut short_line = string.from(long)
+    string.push(mut short_line, "foo\nb\nc\nd\ne\n")
+    let mut long_line = take long
+    string.push(mut long_line, "afoo\nb\nc\nd\ne\n")
+    assert(
+        text(short_line, long_line) == "@@ -298,7 +298,7 @@\n p\n p\n p\n-foo\n+afoo\n b\n c\n d\n",
+    )
+    assert(
+        text(long_line, short_line) == "@@ -298,7 +298,7 @@\n p\n p\n p\n-afoo\n+foo\n b\n c\n d\n",
+    )
     assert(text("", "x") == "@@ -0,0 +1,1 @@\n+x\n\\ No newline at end of file\n")
     assert(text("", "x\n") == "@@ -0,0 +1,1 @@\n+x\n")
     assert(text("x", "") == "@@ -1,1 +0,0 @@\n-x\n\\ No newline at end of file\n")

@@ -51,11 +51,15 @@ fn lines_range(s: String, lo: u64, hi: u64, base: u64) -> Lines in s {
     let mut at = lo
     list.push(mut starts, at)
     while at < hi {
-        let Some(end) = list.find_byte(raw, at, hi, b'\n') else { break }
+        let Some(end) = list.find_byte(raw, at, hi, b'\n') else {
+            break
+        }
         at = end + 1
         list.push(mut starts, at)
     }
-    if starts[list.len(starts) - 1] != hi { list.push(mut starts, hi) }
+    if starts[list.len(starts) - 1] != hi {
+        list.push(mut starts, hi)
+    }
     Lines(source: view s, starts: take starts, base: base)
 }
 
@@ -286,7 +290,7 @@ pub fn text(left: String, right: String) -> String {
     let mut suffix = 0u64
     if !small {
         prefix = common_prefix(lb, rb)
-        suffix = common_suffix(lb, rb, prefix)
+        suffix = whole_lines(lb, rb, common_suffix(lb, rb, prefix))
     }
     let a = if small {
         lines(left)
@@ -463,32 +467,57 @@ fn common_suffix(left: Bytes, right: Bytes, prefix: u64) -> u64 {
     while size - i >= 8 {
         let a = list.word_le(left, list.len(left) - i - 8)
         let b = list.word_le(right, list.len(right) - i - 8)
-        if a != b { return i + int.widen(int.leading_zeros(a ^ b)) / 8 }
+        if a != b {
+            return i + int.widen(int.leading_zeros(a ^ b)) / 8
+        }
         i += 8
     }
-    while i < size && left[list.len(left) - i - 1] == right[list.len(right) - i - 1] { i += 1 }
+    while i < size && left[list.len(left) - i - 1] == right[list.len(right) - i - 1] {
+        i += 1
+    }
     i
+}
+
+// The part of a common suffix that starts a line in both texts. A line of one text can end
+// with a whole line of the other, so one text alone cannot tell.
+fn whole_lines(left: Bytes, right: Bytes, suffix: u64) -> u64 {
+    let n = list.len(left)
+    let at = n - suffix
+    if starts_line(left, at) && starts_line(right, list.len(right) - suffix) {
+        return suffix
+    }
+    match list.find_byte(left, at, n, b'\n') {
+        Some(end) => n - end - 1,
+        None => 0
+    }
+}
+
+fn starts_line(data: Bytes, at: u64) -> bool {
+    at == 0 || data[at - 1] == b'\n'
 }
 
 fn text_window(s: String, prefix: u64, suffix: u64) -> Lines in s {
     let data = string.as_bytes(s)
     let n = list.len(data)
     let mut lo = prefix
-    while lo > 0 && data[lo - 1] != b'\n' { lo -= 1 }
-    let mut hi = n - suffix
-    if hi > 0 && hi < n && data[hi - 1] != b'\n' {
-        let found = list.find_byte(data, hi, n, b'\n')
-        hi = match found { Some(end) => end + 1, None => n }
+    while lo > 0 && data[lo - 1] != b'\n' {
+        lo -= 1
     }
+    let mut hi = n - suffix
     let mut i = 0u64
     while i < CONTEXT && lo > 0 {
         lo -= 1
-        while lo > 0 && data[lo - 1] != b'\n' { lo -= 1 }
+        while lo > 0 && data[lo - 1] != b'\n' {
+            lo -= 1
+        }
         i += 1
     }
     i = 0
     while i < CONTEXT && hi < n {
-        let Some(end) = list.find_byte(data, hi, n, b'\n') else { hi = n; break }
+        let Some(end) = list.find_byte(data, hi, n, b'\n') else {
+            hi = n;
+            break
+        }
         hi = end + 1
         i += 1
     }
