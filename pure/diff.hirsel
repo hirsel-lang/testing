@@ -21,14 +21,53 @@ const ROWS: u64 = 3
 // line i; `Insert(j)` adds right line j.
 type Edit: key = Keep(u64, u64) | Delete(u64) | Insert(u64)
 
+scoped type Lines {
+    source: View[String],
+    starts: List[u64],
+}
+
 // The lines of `s`, each with its `\n` when it has one, so text that differs only in a
 // final newline differs in its last line.
-fn lines(s: String) -> List[String] {
-    let mut out: List[String] = list.new()
+fn lines(s: String) -> Lines in s {
+    let raw = string.as_bytes(s)
+    let n = list.len(raw)
+    let mut starts: List[u64] = list.new()
     let mut at = 0u64
-    while let Some((_, after)) = std.string.next_line(s, at) {
-        list.push(mut out, string.from(string.slice(s, at, after)))
-        at = after
+    while at < n {
+        list.push(mut starts, at)
+        let Some(end) = list.find_byte(raw, at, n, b'\n') else {
+            break
+        }
+        at = end + 1
+    }
+    list.push(mut starts, n)
+    Lines(source: view s, starts: take starts)
+}
+
+fn span(rows: Lines, i: u64) -> View[String] in rows {
+    string.slice(rows.source, rows.starts[i], rows.starts[i + 1])
+}
+
+fn ids(rows: Lines, left: Lines, mut slots: List[u64], insert: bool) -> List[u64] {
+    let n = list.len(rows.starts) - 1
+    let mut out: List[u64] = list.with_capacity(n)
+    let mask = list.len(slots) - 1
+    let data = string.as_bytes(rows.source)
+    let keys = string.as_bytes(left.source)
+    for i in 0u64 .. n {
+        let s = list.slice(data, rows.starts[i], rows.starts[i + 1])
+        let mut at: u64 = int.widen(crc32c.update(0, s)) & mask
+        while slots[at] != 0 {
+            let j = slots[at]
+            if list.slice(keys, left.starts[j - 1], left.starts[j]) == s {
+                break
+            }
+            at = (at + 1) & mask
+        }
+        if insert && slots[at] == 0 {
+            let _ = list.set(mut slots, at, i + 1)
+        }
+        list.push(mut out, slots[at])
     }
     out
 }
@@ -36,21 +75,43 @@ fn lines(s: String) -> List[String] {
 // Myers' linear-space diff ("An O(ND) Difference Algorithm and Its Variations", 1986,
 // section 4b): the script has the fewest Delete and Insert steps of any script from `a` to
 // `b`, and every Keep pairs equal lines in order.
-fn script(a: List[String], b: List[String]) -> List[Edit] {
-    let mut out: List[Edit] = list.new()
-    split(a, 0, list.len(a), b, 0, list.len(b), mut out)
+fn script(left: Lines, right: Lines) -> List[Edit] {
+    let n = list.len(left.starts) - 1
+    let m = list.len(right.starts) - 1
+    let mut out: List[Edit] = list.with_capacity(n + m)
+    if n == 0 || m == 0 {
+        replace_lines(mut out, 0, n, 0, m)
+        return out
+    }
+    let mut slots = list.filled(int.next_power_of_two(2 * n), 0u64)
+    let a = ids(left, left, mut slots, true)
+    let b = ids(right, left, mut slots, false)
+    let mut forward: List[i64] = list.new()
+    let mut backward: List[i64] = list.new()
+    split(a, 0, n, b, 0, m, mut out, mut forward, mut backward)
     out
+}
+
+fn replace_lines(mut out: List[Edit], a0: u64, a1: u64, b0: u64, b1: u64) {
+    for i in a0 .. a1 {
+        list.push(mut out, Delete(i))
+    }
+    for j in b0 .. b1 {
+        list.push(mut out, Insert(j))
+    }
 }
 
 // Appends a minimal script from a[a0..a1] to b[b0..b1].
 fn split(
-    a: List[String],
+    a: List[u64],
     a0: u64,
     a1: u64,
-    b: List[String],
+    b: List[u64],
     b0: u64,
     b1: u64,
     mut out: List[Edit],
+    mut forward: List[i64],
+    mut backward: List[i64],
 ) {
     let mut lo_a = a0
     let mut lo_b = b0
@@ -65,21 +126,11 @@ fn split(
         hi_a -= 1
         hi_b -= 1
     }
-    if lo_a == hi_a {
-        let mut j = lo_b
-        while j < hi_b {
-            list.push(mut out, Insert(j))
-            j += 1
-        }
-    } else if lo_b == hi_b {
-        let mut i = lo_a
-        while i < hi_a {
-            list.push(mut out, Delete(i))
-            i += 1
-        }
+    if lo_a == hi_a || lo_b == hi_b || (hi_a - lo_a == 1 && hi_b - lo_b == 1) {
+        replace_lines(mut out, lo_a, hi_a, lo_b, hi_b)
     } else {
-        let snake = middle(a, lo_a, hi_a, b, lo_b, hi_b)
-        split(a, lo_a, snake.x0, b, lo_b, snake.y0, mut out)
+        let snake = middle(a, lo_a, hi_a, b, lo_b, hi_b, mut forward, mut backward)
+        split(a, lo_a, snake.x0, b, lo_b, snake.y0, mut out, mut forward, mut backward)
         let mut i = snake.x0
         let mut j = snake.y0
         while i < snake.x1 {
@@ -87,7 +138,7 @@ fn split(
             i += 1
             j += 1
         }
-        split(a, snake.x1, hi_a, b, snake.y1, hi_b, mut out)
+        split(a, snake.x1, hi_a, b, snake.y1, hi_b, mut out, mut forward, mut backward)
     }
     let mut k: u64 = 0
     while hi_a + k < a1 {
@@ -106,18 +157,31 @@ type Snake {
 
 // The middle snake of a[a0..a1] against b[b0..b1], both nonempty and differing in their
 // first and last lines. Diagonal k is stored at index k + offset.
-fn middle(a: List[String], a0: u64, a1: u64, b: List[String], b0: u64, b1: u64) -> Snake {
+fn middle(
+    a: List[u64],
+    a0: u64,
+    a1: u64,
+    b: List[u64],
+    b0: u64,
+    b1: u64,
+    mut forward: List[i64],
+    mut backward: List[i64],
+) -> Snake {
     let n: i64 = int.narrow(a1 - a0)
     let m: i64 = int.narrow(b1 - b0)
     let delta = n - m
     let odd = delta % 2 != 0
     let most = (n + m + 1) / 2
     let offset = most + 1
-    let mut forward: List[i64] = list.new()
-    let mut backward: List[i64] = list.new()
-    let size: u64 = int.narrow(2 * offset + 1)
-    list.fill(mut forward, size, 0)
-    list.fill(mut backward, size, 0)
+    if list.is_empty(forward) {
+        let size: u64 = int.narrow(2 * offset + 1)
+        list.fill(mut forward, size, 0)
+        list.fill(mut backward, size, 0)
+    } else {
+        let seed: u64 = int.narrow(offset + 1)
+        let _ = list.set(mut forward, seed, 0)
+        let _ = list.set(mut backward, seed, 0)
+    }
     let mut d: i64 = 0
     while d <= most {
         let mut k = -d
@@ -190,13 +254,25 @@ fn middle(a: List[String], a0: u64, a1: u64, b: List[String], b0: u64, b1: u64) 
 /// line, `-` for a line only in `left`, `+` for a line only in `right`. A last line without a
 /// newline is followed by `\ No newline at end of file`.
 pub fn text(left: String, right: String) -> String {
-    let mut out = string.new()
     if left == right {
-        return out
+        return string.new()
     }
+    if string.byte_len(left) == 0 {
+        return only_lines(right, "+", true)
+    }
+    if string.byte_len(right) == 0 {
+        return only_lines(left, "-", false)
+    }
+    let mut out = string.new()
     let a = lines(left)
     let b = lines(right)
-    let edits = script(a, b)
+    let edits: List[Edit] = if list.len(a.starts) == 2 && list.len(b.starts) == 2 {
+        string.reserve(mut out, string.byte_len(left) + string.byte_len(right) + 80)
+        [Delete(0), Insert(0)]
+    } else {
+        string.reserve(mut out, 128)
+        script(a, b)
+    }
     let total = list.len(edits)
     let mut i: u64 = 0
     while i < total {
@@ -242,6 +318,27 @@ pub fn text(left: String, right: String) -> String {
     out
 }
 
+fn only_lines(s: String, mark: String, left_empty: bool) -> String {
+    let rows = lines(s)
+    let n = list.len(rows.starts) - 1
+    let mut out = string.new()
+    if left_empty {
+        string.push(mut out, "@@ -0,0 +1,")
+    } else {
+        string.push(mut out, "@@ -1,")
+    }
+    string.push(mut out, "\(n)")
+    if left_empty {
+        string.push(mut out, " @@\n")
+    } else {
+        string.push(mut out, " +0,0 @@\n")
+    }
+    for i in 0u64 .. n {
+        line(mut out, mark, span(rows, i))
+    }
+    out
+}
+
 fn is_keep(e: Edit) -> bool {
     match e {
         Keep(_, _) => true,
@@ -249,50 +346,7 @@ fn is_keep(e: Edit) -> bool {
     }
 }
 
-// The 1-based left and right line where edit `at` starts.
-fn position(a: List[String], b: List[String], edits: List[Edit], at: u64) -> (u64, u64) {
-    let mut k = at
-    while k < list.len(edits) {
-        match edits[k] {
-            Keep(i, j) => return (i + 1, j + 1),
-            Delete(i) => {
-                let mut r = k
-                while r < list.len(edits) {
-                    match edits[r] {
-                        Keep(_, j) => return (i + 1, j + 1),
-                        Insert(j) => return (i + 1, j + 1),
-                        Delete(_) => {},
-                    }
-                    r += 1
-                }
-                return (i + 1, list.len(b) + 1)
-            },
-            Insert(j) => {
-                let mut r = k
-                while r < list.len(edits) {
-                    match edits[r] {
-                        Keep(i, _) => return (i + 1, j + 1),
-                        Delete(i) => return (i + 1, j + 1),
-                        Insert(_) => {},
-                    }
-                    r += 1
-                }
-                return (list.len(a) + 1, j + 1)
-            },
-        }
-        k += 1
-    }
-    (list.len(a) + 1, list.len(b) + 1)
-}
-
-fn hunk(
-    mut out: String,
-    a: List[String],
-    b: List[String],
-    edits: List[Edit],
-    start: u64,
-    stop: u64,
-) {
+fn hunk(mut out: String, a: Lines, b: Lines, edits: List[Edit], start: u64, stop: u64) {
     let mut left: u64 = 0
     let mut right: u64 = 0
     let mut k = start
@@ -311,7 +365,10 @@ fn hunk(
         }
         k += 1
     }
-    let (at_left, at_right) = position(a, b, edits, start)
+    let (at_left, at_right) = match edits[start] {
+        Keep(i, j) => (i + 1, j + 1),
+        _ => (1u64, 1u64),
+    }
     // A unified diff names the line before an empty range.
     let l = if left == 0 {
         at_left - 1
@@ -335,9 +392,9 @@ fn hunk(
     k = start
     while k < stop {
         match edits[k] {
-            Keep(i, _) => line(mut out, " ", a[i]),
-            Delete(i) => line(mut out, "-", a[i]),
-            Insert(j) => line(mut out, "+", b[j]),
+            Keep(i, _) => line(mut out, " ", span(a, i)),
+            Delete(i) => line(mut out, "-", span(a, i)),
+            Insert(j) => line(mut out, "+", span(b, j)),
         }
         k += 1
     }

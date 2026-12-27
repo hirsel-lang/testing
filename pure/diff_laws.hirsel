@@ -108,7 +108,11 @@ fn changes(edits: List[Edit]) -> u64 {
 // Law: the script turns left into right, and its length is the edit distance
 // n + m - 2 * LCS, the fewest possible.
 fn check_script(a: List[String], b: List[String]) -> Result[(), String] {
-    let edits = script(a, b)
+    let mut left = string.new()
+    let mut right = string.new()
+    string.join(mut left, a, "")
+    string.join(mut right, b, "")
+    let edits = script(lines(left), lines(right))
     let Some(result) = apply(a, b, edits) else {
         return Error(string.from("the script does not consume both sides in order"))
     }
@@ -162,6 +166,13 @@ fn text_diff_hunk() -> Result[(), String] {
             == "@@ -1,10 +1,10 @@\n-1\n+x\n 2\n 3\n 4\n 5\n 6\n 7\n-8\n+y\n 9\n 10\n",
     )
     assert(text(left, left) == "")
+    assert(text("", "x") == "@@ -0,0 +1,1 @@\n+x\n\\ No newline at end of file\n")
+    assert(text("", "x\n") == "@@ -0,0 +1,1 @@\n+x\n")
+    assert(text("x", "") == "@@ -1,1 +0,0 @@\n-x\n\\ No newline at end of file\n")
+    let a = "xoifpswamj\n"
+    let b = "uxjoxzgwnj\n"
+    assert(crc32c.update(0, string.as_bytes(a)) == crc32c.update(0, string.as_bytes(b)))
+    assert(text("\(a)\(b)\(a)", "\(b)\(a)\(b)") == "@@ -1,3 +1,3 @@\n-\(a) \(b) \(a)+\(b)")
     Ok(())
 }
 
