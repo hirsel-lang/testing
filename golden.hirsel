@@ -69,7 +69,12 @@ pub fn text(dir: Dir, out: Stdout, name: String, got: String) -> Result[(), Gold
             pending(out, name, got)
             return Error(Missing(name: string.from(name)))
         },
-        Error(e) => return Error(Unreadable(name: string.from(name), error: e)),
+        Error(Io(Denied)) => return Error(Unreadable(name: string.from(name), error: Io(Denied))),
+        Error(Io(Exists)) => return Error(Unreadable(name: string.from(name), error: Io(Exists))),
+        Error(Io(Closed)) => return Error(Unreadable(name: string.from(name), error: Io(Closed))),
+        Error(Io(Other(e))) => return Error(Unreadable(name: string.from(name), error: Io(Other(e)))),
+        Error(Io(NoSpace)) => return Error(Unreadable(name: string.from(name), error: Io(NoSpace))),
+        Error(NotUtf8) => return Error(Unreadable(name: string.from(name), error: NotUtf8)),
     }
     let Some(line) = diff.first_line(want, got) else {
         return Ok(())
