@@ -53,7 +53,9 @@ fn write(
             Ok(Ok(done.value))
         },
         Aborted(undone) => Ok(Error(clone(undone.value))),
-        _ => fail("transaction did not settle"),
+        store.Failed(..)
+            | store.Refused(..)
+            | store.Stopped(..) => fail("transaction did not settle"),
     }
 }
 

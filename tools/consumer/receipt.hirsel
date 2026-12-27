@@ -85,7 +85,7 @@ fn unique(doc: std.json.Json, at: String) -> Result[(), Refusal] {
                 i += 1
             }
         },
-        _ => (),
+        std.json.Null | std.json.False | std.json.True | std.json.Num(..) | std.json.Str(..) => (),
     }
     Ok(())
 }
@@ -159,7 +159,12 @@ fn reach(name: String, doc: std.json.Json, at: String) -> Result[Reach, Refusal]
     }
     let unresolved = match u {
         Null => false,
-        _ => true,
+        std.json.False
+            | std.json.True
+            | std.json.Num(..)
+            | std.json.Str(..)
+            | std.json.Arr(..)
+            | std.json.Obj(..) => true,
     }
     Ok(Reach(
         name: string.from(name),
@@ -183,7 +188,11 @@ fn verdict(doc: std.json.Json, at: String) -> Result[Verdict, Refusal] {
             }
         },
         Arr(_) => Ok(Kinds(strings(doc, at)?)),
-        _ => refuse(at, "not pure or a list of kinds"),
+        std.json.Null
+            | std.json.False
+            | std.json.True
+            | std.json.Num(..)
+            | std.json.Obj(..) => refuse(at, "not pure or a list of kinds"),
     }
 }
 
@@ -193,7 +202,12 @@ fn binding(doc: std.json.Json, at: String) -> Result[Binding, Refusal] {
     }
     let authority = match a {
         Null => None,
-        _ => Some(strings(a, path(at, "authority"))?),
+        std.json.False
+            | std.json.True
+            | std.json.Num(..)
+            | std.json.Str(..)
+            | std.json.Arr(..)
+            | std.json.Obj(..) => Some(strings(a, path(at, "authority"))?),
     }
     Ok(Binding(row: text_field(doc, at, "row")?, authority))
 }

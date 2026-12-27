@@ -54,7 +54,35 @@ pub fn main(argv: Args, d: Dir, clock: Clock, out: Stdout, err: Stderr) -> Resul
             NoEdition(id) => "unknown edition \(id)",
             InvalidPath(name) => "invalid path or non-file: \(name)",
             Store(_) => "cannot read Store",
-            _ => "cannot read edition or receipts",
+            codebase.OutOfTime
+                | codebase.Tree(..)
+                | codebase.Directory(..)
+                | codebase.NoProject(..)
+                | codebase.NoTarget(..)
+                | codebase.NoChange(..)
+                | codebase.NoProposal(..)
+                | codebase.NoConflict(..)
+                | codebase.NoDirectory(..)
+                | codebase.NoContent(..)
+                | codebase.Exists(..)
+                | codebase.InvalidName(..)
+                | codebase.InvalidLink(..)
+                | codebase.WrongContent(..)
+                | codebase.WrongSize(..)
+                | codebase.TooLarge(..)
+                | codebase.ZeroLimit
+                | codebase.StaleRef(..)
+                | codebase.ObsoleteProposal(..)
+                | codebase.ProposalClosed(..)
+                | codebase.NothingToLand(..)
+                | codebase.NotInHistory(..)
+                | codebase.ConflictClosed(..)
+                | codebase.Unresolved(..)
+                | codebase.NoClash(..)
+                | codebase.WrongRoot(..)
+                | codebase.ReceiptMismatch(..)
+                | codebase.KeyReused(..)
+                | codebase.Protocol(..) => "cannot read edition or receipts",
         }
         let _ = stderr.write_line(err, "evidence: \(detail)")
         return Error(Exit(status: 1))
