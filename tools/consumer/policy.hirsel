@@ -260,7 +260,6 @@ fn packages(profile: String) -> List[String] {
             "hirsel.ai/source@1",
         ],
         "formats" => [
-            "hirsel.ai/bitpack@1",
             "hirsel.ai/cbor@1",
             "hirsel.ai/dotenv@1",
             "hirsel.ai/fasta@1",
