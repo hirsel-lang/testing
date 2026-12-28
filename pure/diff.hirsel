@@ -105,8 +105,8 @@ fn script(left: Lines, right: Lines) -> List[Edit] {
     let mut slots = list.filled(int.next_power_of_two(2 * n), 0u64)
     let a = ids(left, left, mut slots, true)
     let b = ids(right, left, mut slots, false)
-    let mut forward: List[i64] = list.new()
-    let mut backward: List[i64] = list.new()
+    let mut forward: List[u64] = list.new()
+    let mut backward: List[u64] = list.new()
     split(a, 0, n, b, 0, m, mut out, mut forward, mut backward)
     out
 }
@@ -129,8 +129,8 @@ fn split(
     b0: u64,
     b1: u64,
     mut out: List[Edit],
-    mut forward: List[i64],
-    mut backward: List[i64],
+    mut forward: List[u64],
+    mut backward: List[u64],
 ) {
     let mut lo_a = a0
     let mut lo_b = b0
@@ -175,7 +175,9 @@ type Snake {
 }
 
 // The middle snake of a[a0..a1] against b[b0..b1], both nonempty and differing in their
-// first and last lines. Diagonal k is stored at index k + offset.
+// first and last lines. Diagonal k is stored at index k + offset, and holds the furthest x
+// on it, so y is x + offset less that index. A diagonal under -m or over n lies outside
+// the box and is left out.
 fn middle(
     a: List[u64],
     a0: u64,
@@ -183,87 +185,82 @@ fn middle(
     b: List[u64],
     b0: u64,
     b1: u64,
-    mut forward: List[i64],
-    mut backward: List[i64],
+    mut forward: List[u64],
+    mut backward: List[u64],
 ) -> Snake {
-    let n: i64 = int.narrow(a1 - a0)
-    let m: i64 = int.narrow(b1 - b0)
-    let delta = n - m
-    let odd = delta % 2 != 0
+    let left = list.slice(a, a0, a1)
+    let right = list.slice(b, b0, b1)
+    let n = list.len(left)
+    let m = list.len(right)
+    let odd = (n + m) & 1 != 0
     let most = (n + m + 1) / 2
     let offset = most + 1
     if list.is_empty(forward) {
-        let size: u64 = int.narrow(2 * offset + 1)
-        list.fill(mut forward, size, 0)
-        list.fill(mut backward, size, 0)
+        list.fill(mut forward, 2 * offset + 1, 0)
+        list.fill(mut backward, 2 * offset + 1, 0)
     } else {
-        let seed: u64 = int.narrow(offset + 1)
-        let _ = list.set(mut forward, seed, 0)
-        let _ = list.set(mut backward, seed, 0)
+        forward[offset + 1] = 0
+        backward[offset + 1] = 0
     }
-    let mut d: i64 = 0
-    while d <= most {
-        let mut k = -d
-        while k <= d {
-            let at: u64 = int.narrow(k + offset)
-            let mut x = if k == -d || (k != d && forward[at - 1] < forward[at + 1]) {
-                forward[at + 1]
+    // The other side's index for the same diagonal is `mirror` less this side's.
+    let mirror = 2 * offset + n - m
+    for d in 0u64 .. most + 1 {
+        // The outermost diagonals in reach, and the outermost this step lands on.
+        let first = offset - order.min(d, m)
+        let last = offset + order.min(d, n)
+        let low = first + ((d - (offset - first)) & 1)
+        let high = last - ((d - (last - offset)) & 1)
+        let mut at = low
+        let mut deleted = forward[low - 1]
+        while at <= high {
+            let inserted = forward[at + 1]
+            let mut x = if at == first || at != last && deleted < inserted {
+                inserted
             } else {
-                forward[at - 1] + 1
+                deleted + 1
             }
-            let mut y = x - k
+            deleted = inserted
+            let mut y = x + offset - at
             let x0 = x
             let y0 = y
-            while x < n && y < m && a[a0 + int.narrow(x)] == b[b0 + int.narrow(y)] {
+            while x < n && y < m && left[x] == right[y] {
                 x += 1
                 y += 1
             }
-            list.set(mut forward, at, x)
-            let c = delta - k
-            if odd && c >= -(d - 1) && c <= d - 1 {
-                let back: u64 = int.narrow(c + offset)
-                if x + backward[back] >= n {
-                    return Snake(
-                        x0: a0 + int.narrow(x0),
-                        y0: b0 + int.narrow(y0),
-                        x1: a0 + int.narrow(x),
-                        y1: b0 + int.narrow(y),
-                    )
-                }
+            forward[at] = x
+            if odd
+                && d != 0
+                && int.wrapping_sub(at + offset + d - 1, mirror) <= 2 * d - 2
+                && x + backward[mirror - at] >= n {
+                return Snake(x0: a0 + x0, y0: b0 + y0, x1: a0 + x, y1: b0 + y)
             }
-            k += 2
+            at += 2
         }
-        k = -d
-        while k <= d {
-            let at: u64 = int.narrow(k + offset)
-            let mut x = if k == -d || (k != d && backward[at - 1] < backward[at + 1]) {
-                backward[at + 1]
+        at = low
+        deleted = backward[low - 1]
+        while at <= high {
+            let inserted = backward[at + 1]
+            let mut x = if at == first || at != last && deleted < inserted {
+                inserted
             } else {
-                backward[at - 1] + 1
+                deleted + 1
             }
-            let mut y = x - k
+            deleted = inserted
+            let mut y = x + offset - at
             let x0 = x
             let y0 = y
-            while x < n && y < m && a[a1 - 1 - int.narrow(x)] == b[b1 - 1 - int.narrow(y)] {
+            while x < n && y < m && left[n - 1 - x] == right[m - 1 - y] {
                 x += 1
                 y += 1
             }
-            list.set(mut backward, at, x)
-            let c = delta - k
-            if !odd && c >= -d && c <= d {
-                let fore: u64 = int.narrow(c + offset)
-                if x + forward[fore] >= n {
-                    return Snake(
-                        x0: a1 - int.narrow(x),
-                        y0: b1 - int.narrow(y),
-                        x1: a1 - int.narrow(x0),
-                        y1: b1 - int.narrow(y0),
-                    )
-                }
+            backward[at] = x
+            if !odd
+                && int.wrapping_sub(at + offset + d, mirror) <= 2 * d
+                && x + forward[mirror - at] >= n {
+                return Snake(x0: a1 - x, y0: b1 - y, x1: a1 - x0, y1: b1 - y0)
             }
-            k += 2
+            at += 2
         }
-        d += 1
     }
     fail("diff: the middle snake was not found")
 }
