@@ -71,7 +71,7 @@ fn golden_missing_file_fails(cases: Dir, out: Stdout) -> Result[(), String] wait
     Ok(())
 }
 
-type Item: codec {
+type Item: codec + readable {
     name: String,
     count: u32,
     tags: List[String],

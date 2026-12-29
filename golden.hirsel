@@ -77,6 +77,9 @@ pub fn text(dir: Dir, out: Stdout, name: String, got: String) -> Result[(), Gold
         ) => return Error(Unreadable(name: string.from(name), error: Io(Other(e)))),
         Error(Io(NoSpace)) => return Error(Unreadable(name: string.from(name), error: Io(NoSpace))),
         Error(NotUtf8) => return Error(Unreadable(name: string.from(name), error: NotUtf8)),
+        Error(
+            WrongKind(k),
+        ) => return Error(Unreadable(name: string.from(name), error: WrongKind(k))),
     }
     let Some(line) = diff.first_line(want, got) else {
         return Ok(())
@@ -87,7 +90,12 @@ pub fn text(dir: Dir, out: Stdout, name: String, got: String) -> Result[(), Gold
 
 /// `text` of the value's JSON (`std.json.typed`), pretty-printed so a change shows as a
 /// change of lines.
-pub fn value[T: codec](dir: Dir, out: Stdout, name: String, got: T) -> Result[(), Golden] waits {
+pub fn value[T: codec + readable](
+    dir: Dir,
+    out: Stdout,
+    name: String,
+    got: T,
+) -> Result[(), Golden] waits {
     let prepared: Result[std.json.Format[T], std.json.TypedError] = std.json.typed()
     let Ok(format) = prepared else {
         return Error(Unrenderable(name: string.from(name), reason: "the type has no JSON format"))

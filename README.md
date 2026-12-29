@@ -171,7 +171,7 @@ with the larger magnitude, so `approx(a, b, ..)` equals `approx(b, a, ..)`.
 
 ```hirsel
 pub fn golden.text(dir: Dir, out: Stdout, name: String, got: String) -> Result[(), Golden] waits
-pub fn golden.value[T: codec](dir: Dir, out: Stdout, name: String, got: T) -> Result[(), Golden] waits
+pub fn golden.value[T: codec + readable](dir: Dir, out: Stdout, name: String, got: T) -> Result[(), Golden] waits
 pub type Golden = Differs(name: String, line: u64, diff: String) | Missing(name: String) |
     Unreadable(name: String, error: std.file.Error) | Unrenderable(name: String, reason: String) |
     BadName(name: String)

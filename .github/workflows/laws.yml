@@ -19,8 +19,8 @@ jobs:
   laws:
     uses: hirsel-lang/.github/.github/workflows/package-laws.yml@2539bbe784d09a2adb3938eebacefaf711d8a0f7
     with:
-      seed: bootstrap-e53f1099
-      seed-sha256: 923385bab5cdf76405d241393de6a2aa6586e42a5abf4c587daec54620f95083
+      seed: bootstrap-3da3a31e
+      seed-sha256: 38ce7ee2a841f5fd6c06a56ecbab89a44ad86c6f8722be8b5c1e13662b367252
       paths: |-
         .
         tools/reference
@@ -105,8 +105,8 @@ jobs:
           persist-credentials: false
       - uses: hirsel-lang/.github/.github/actions/setup-hirsel-direct@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
-          seed: bootstrap-e53f1099
-          sha256: 923385bab5cdf76405d241393de6a2aa6586e42a5abf4c587daec54620f95083
+          seed: bootstrap-3da3a31e
+          sha256: 38ce7ee2a841f5fd6c06a56ecbab89a44ad86c6f8722be8b5c1e13662b367252
       - working-directory: tools/reference
         run: hirsel build . --frozen --grant LaunchDir=fixtures -o reference
       - run: tools/reference/reference --hirsel-dir=fixtures "$GITHUB_WORKSPACE/fixtures" -- "$GITHUB_WORKSPACE/fixtures/golden"

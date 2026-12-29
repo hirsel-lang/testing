@@ -1,12 +1,12 @@
 //! Assertions raise Fail on mismatches and put the expected value first in diagnostics.
 
-pub fn eq[T: key + codec](actual: T, expected: T) {
+pub fn eq[T: key + codec + readable](actual: T, expected: T) {
     if actual != expected {
         fail("eq\nexpected: \(std.show.text(expected))\n  actual: \(std.show.text(actual))")
     }
 }
 
-pub fn ne[T: key + codec](actual: T, unexpected: T) {
+pub fn ne[T: key + codec + readable](actual: T, unexpected: T) {
     if actual == unexpected {
         fail("ne\nexpected distinct values, both were \(std.show.text(actual))")
     }
@@ -33,21 +33,21 @@ pub fn eq_bytes(actual: Bytes, expected: Bytes) {
     }
 }
 
-pub fn ok[T, E: codec](take value: Result[T, E]) -> T {
+pub fn ok[T, E: codec + readable](take value: Result[T, E]) -> T {
     match take value {
         Ok(take x) => take x,
         Error(e) => fail("expected Ok, got Error(\(std.show.text(e)))"),
     }
 }
 
-pub fn err[T: codec, E](take value: Result[T, E]) -> E {
+pub fn err[T: codec + readable, E](take value: Result[T, E]) -> E {
     match take value {
         Error(take e) => take e,
         Ok(x) => fail("expected Error, got Ok(\(std.show.text(x)))"),
     }
 }
 
-pub fn err_contains[T: codec](value: Result[T, String], part: String) {
+pub fn err_contains[T: codec + readable](value: Result[T, String], part: String) {
     match value {
         Ok(
             x,
@@ -69,7 +69,7 @@ pub fn some[T](take value: Option[T]) -> T {
     }
 }
 
-pub fn none[T: codec](value: Option[T]) {
+pub fn none[T: codec + readable](value: Option[T]) {
     if let Some(x) = value {
         fail("expected None, got Some(\(std.show.text(x)))")
     }

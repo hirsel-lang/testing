@@ -83,5 +83,6 @@ pub fn read_text(dir: Dir, path: String) -> Result[String, String] waits {
         Ok(()) => Ok(take text),
         Error(NotUtf8) => Error("read \(path): invalid UTF-8"),
         Error(Io(e)) => Error("read \(path): \(std.show.text(e))"),
+        Error(WrongKind(_)) => Error("read \(path): wrong file kind"),
     }
 }
