@@ -142,10 +142,10 @@ fn llm_card(
 
 @test
 fn exact_authority_per_export() -> Result[(), String] {
-    let via = "hirsel.ai/parquet@2: dependencies.snappy"
+    let via = "hirsel.ai/parquet@3: dependencies.snappy"
     assert(
         policy.check(snappy_card(via, None, []), "parquet", of("hirsel.ai/snappy@1", "p"))
-            == Error("missing package hirsel.ai/parquet@2"),
+            == Error("missing package hirsel.ai/parquet@3"),
     )
     assert(
         policy.check(snappy_card("consumer", None, []), "parquet", of("hirsel.ai/snappy@1", "p"))

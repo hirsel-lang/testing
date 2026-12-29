@@ -267,7 +267,7 @@ fn packages(profile: String) -> List[String] {
         "crdt" => ["hirsel.ai/crdt@1"],
         "unicode" => ["hirsel.ai/unicode@1"],
         "decimal" => ["hirsel.ai/decimal@1"],
-        "parquet" => ["hirsel.ai/parquet@2", "hirsel.ai/bitpack@1", "hirsel.ai/snappy@1"],
+        "parquet" => ["hirsel.ai/parquet@3", "hirsel.ai/bitpack@1", "hirsel.ai/snappy@1"],
         "statement" => ["hirsel.ai/statement@1"],
         "datastar" => ["hirsel.ai/datastar@3"],
         "smtp" => ["hirsel.ai/smtp@2", "hirsel.ai/mime@1"],
@@ -452,6 +452,12 @@ fn verify(p: receipt.Package, name: String) -> Result[(), String] {
             "collections" => (
                 row.name == "lru/with_get_mut"
                     || row.name == "radix/prefix_values"
+                    || row.name == "packed/for_each"
+                    || row.name == "projection/fold_ordered"
+                    || row.name == "projection/group_by"
+                    || row.name == "projection/unique"
+                    || row.name == "projection/visit"
+                    || row.name == "reduce/partition"
                     || row.name == "roaring/for_each"
             )
                 && a == CALLBACK
@@ -537,7 +543,7 @@ pkg fn closure(card: receipt.Receipt, profile: String) -> Result[(), String] {
         }
         if profile == "parquet" && (name == "snappy" || name == "bitpack") {
             if list.len(p.bindings) != 1
-                || p.bindings[0].row != "hirsel.ai/parquet@2: dependencies.\(name)"
+                || p.bindings[0].row != "hirsel.ai/parquet@3: dependencies.\(name)"
                 || p.bindings[0].authority != None {
                 return Error("wrong \(name) binding")
             }
