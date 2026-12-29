@@ -261,7 +261,7 @@ fn invalid_receipts_cannot_pass_as_empty_or_pure() -> Result[(), String] {
 }
 
 const PURE_ROW: String =
-    "{\"bindings\":[{\"authority\":[],\"row\":\"consumer: dependencies.decimal\"}],\"card\":{\"carried\":{},\"reached\":{\"decimal/add\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}},\"decimal/parse\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}}},\"verdict\":\"pure\",\"witness\":{}},\"id\":\"hirsel.ai/decimal@1\",\"root\":\"p\"}"
+    "{\"bindings\":[{\"authority\":[],\"row\":\"consumer: dependencies.decimal\"}],\"card\":{\"carried\":{},\"reached\":{\"decimal/add\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}},\"decimal/parse\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}}},\"verdict\":\"pure\",\"witness\":{}},\"id\":\"hirsel.ai/decimal@2\",\"root\":\"p\"}"
 
 fn pure_audit() -> String {
     "{\"v\":2,\"command\":\"audit\",\"exit\":0,\"exit_class\":\"ok\",\"result\":{\"packages\":[\(PURE_ROW)]},\"error\":null}"
@@ -283,15 +283,15 @@ fn a_pure_library_reaches_nothing() -> Result[(), String] {
     let Ok(good) = receipt.read(pure_audit()) else {
         fail("refused a pure audit")
     }
-    assert(policy.check(good, "decimal", of("hirsel.ai/decimal@1", "p")) == Ok(()))
+    assert(policy.check(good, "decimal", of("hirsel.ai/decimal@2", "p")) == Ok(()))
     for (
         from,
         to,
         why,
     ) in [
-        (PURE_ROW, "", "missing package hirsel.ai/decimal@1"),
-        (PURE_ROW, "\(PURE_ROW),\(PURE_ROW)", "duplicate binding hirsel.ai/decimal@1"),
-        ("hirsel.ai/decimal@1", "hirsel.ai/decimal@2", "unexpected package hirsel.ai/decimal@2"),
+        (PURE_ROW, "", "missing package hirsel.ai/decimal@2"),
+        (PURE_ROW, "\(PURE_ROW),\(PURE_ROW)", "duplicate binding hirsel.ai/decimal@2"),
+        ("hirsel.ai/decimal@2", "hirsel.ai/decimal@1", "unexpected package hirsel.ai/decimal@1"),
         (
             "\"verdict\":\"pure\"",
             "\"verdict\":[\"Net\"]",
@@ -368,7 +368,7 @@ fn a_malformed_audit_is_refused_where_it_is_wrong() -> Result[(), String] {
         ),
         ("\"verdict\":\"pure\"", "\"verdict\":4", "/result/packages/0/card/verdict"),
         ("\"verdict\":\"pure\"", "\"verdict\":\"impure\"", "/result/packages/0/card/verdict"),
-        ("\"id\":\"hirsel.ai/decimal@1\",", "", "/result/packages/0/id"),
+        ("\"id\":\"hirsel.ai/decimal@2\",", "", "/result/packages/0/id"),
         ("\"error\":null}", "\"error\":null} x", ""),
         ("\"error\":null}", "\"error\":null", ""),
     ] {

@@ -266,7 +266,7 @@ fn packages(profile: String) -> List[String] {
         "math" => ["hirsel.ai/math@1"],
         "crdt" => ["hirsel.ai/crdt@1"],
         "unicode" => ["hirsel.ai/unicode@1"],
-        "decimal" => ["hirsel.ai/decimal@1"],
+        "decimal" => ["hirsel.ai/decimal@2"],
         "parquet" => ["hirsel.ai/parquet@3", "hirsel.ai/bitpack@1", "hirsel.ai/snappy@1"],
         "statement" => ["hirsel.ai/statement@1"],
         "datastar" => ["hirsel.ai/datastar@3"],
