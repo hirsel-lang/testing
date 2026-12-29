@@ -65,7 +65,7 @@ fn modules(name: String) -> List[String] {
 fn required(name: String) -> List[String] {
     match name {
         "snappy" => ["snappy/declared_length", "snappy/decode"],
-        "collections" => ["heap/from_list", "radix/prefix_scan", "dlist/remove"],
+        "collections" => ["heap/top_k", "radix/prefix_scan", "dlist/remove"],
         "proto" => [
             "proto/check_range",
             "proto/defaults",
