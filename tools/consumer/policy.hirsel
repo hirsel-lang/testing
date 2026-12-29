@@ -200,6 +200,14 @@ fn required(name: String) -> List[String] {
             "message/date_now",
         ],
         "snapshot" => ["snapshot/accept", "snapshot/check", "snapshot/check_with_options"],
+        "dataframe" => [
+            "dataframe/read_parquet",
+            "dataframe/write_parquet",
+            "dataframe/frame_filter",
+            "dataframe/frame_group_by",
+            "dataframe/frame_join",
+            "dataframe/frame_sort",
+        ],
         "grpc" => [
             "grpc/channel",
             "grpc/close",
@@ -268,6 +276,12 @@ fn packages(profile: String) -> List[String] {
         "unicode" => ["hirsel.ai/unicode@1"],
         "decimal" => ["hirsel.ai/decimal@2"],
         "parquet" => ["hirsel.ai/parquet@3", "hirsel.ai/bitpack@1", "hirsel.ai/snappy@1"],
+        "dataframe" => [
+            "hirsel.ai/dataframe@1",
+            "hirsel.ai/parquet@3",
+            "hirsel.ai/bitpack@1",
+            "hirsel.ai/snappy@1",
+        ],
         "statement" => ["hirsel.ai/statement@1"],
         "datastar" => ["hirsel.ai/datastar@3"],
         "smtp" => ["hirsel.ai/smtp@2", "hirsel.ai/mime@1"],
@@ -300,7 +314,7 @@ fn ceiling(name: String) -> u64 {
         "h2" => TLS_DRIVER,
         "llm" | "smtp" => CLIENT,
         "parquet" => TASKS,
-        "snapshot" => DIR,
+        "dataframe" | "snapshot" => DIR,
         "protoc_gen" => INPUT | OUTPUT,
         _ => 0,
     }
@@ -337,6 +351,7 @@ fn expected(name: String, export_name: String, listed: bool) -> u64 {
         "protoc_gen" if export_name == "main/main" => INPUT | OUTPUT,
         "llm" if export_name == "bedrock/sign" => SECRET,
         "llm" => CLIENT,
+        "dataframe" if export_name == "dataframe/read_parquet" => DIR,
         "snapshot" => DIR,
         _ => 0,
     }
@@ -374,7 +389,13 @@ fn verify(p: receipt.Package, name: String) -> Result[(), String] {
     for b in p.bindings {
         if let Some(grants) = b.authority {
             explicit += 1
-            if mask(grants) != bound {
+            // dataframe only passes Tasks on: parquet, its dependency, needs the grant.
+            let granted = if name == "dataframe" {
+                bound | TASKS
+            } else {
+                bound
+            }
+            if mask(grants) != granted {
                 return Error("wrong grants for \(name)")
             }
         }
@@ -470,6 +491,7 @@ fn verify(p: receipt.Package, name: String) -> Result[(), String] {
             "aws_sigv4" => (a | b) & (SECRET | CALLBACK) == (a | b),
             "proto" | "bitpack" | "snappy" | "unicode" => false,
             "protoc_gen" => row.name == "main/main" && a == bound && b == 0,
+            "dataframe" => row.name == "dataframe/read_parquet" && a == DIR && b == 0,
             "parquet" => {
                 let allowed = CALLBACK | expected(name, row.name, true)
                 (a | b) & allowed == (a | b)
