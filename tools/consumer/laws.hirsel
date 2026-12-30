@@ -381,3 +381,196 @@ fn a_malformed_audit_is_refused_where_it_is_wrong() -> Result[(), String] {
     }
     Ok(())
 }
+
+fn carry(name: String, take inputs: List[String], take outputs: List[String]) -> receipt.Carry {
+    receipt.Carry(name: clone(name), inputs: take inputs, outputs: take outputs)
+}
+
+fn dataframe_card() -> receipt.Receipt {
+    let grants: List[String] = ["Tasks", "Cores", "Dir"]
+    let mut frame = receipt.Package(
+        id: "hirsel.ai/dataframe@1",
+        root: "p",
+        verdict: Kinds(clone(grants)),
+        witnesses: clone(grants),
+        bindings: [
+            receipt.Binding(
+                row: "hirsel.hdata: dependencies.dataframe",
+                authority: Some(take grants),
+            ),
+        ],
+        reached: [],
+        carried: [],
+    )
+    for name in [
+        "write_parquet",
+        "frame_filter",
+        "frame_group_by",
+        "frame_join",
+        "frame_sort",
+        "frame_top_k",
+        "frame_window",
+        "partial_group_by",
+        "merge_groups",
+        "finish_groups",
+        "frequency_batch",
+    ] {
+        list.push(mut frame.reached, exported("dataframe/\(name)", []))
+    }
+    for name in ["dataframe/frame_join_parallel", "dataframe/parallel_group_by"] {
+        list.push(mut frame.reached, exported(name, ["Tasks", "Cores"]))
+        list.push(mut frame.carried, carry(name, ["Tasks", "Cores"], []))
+    }
+    for name in ["dataframe/col_map_bytes", "dataframe/top_indices"] {
+        list.push(mut frame.reached, exported(name, []))
+        list.push(mut frame.carried, carry(name, ["function"], []))
+    }
+    for name in [
+        "dataframe/read_parquet",
+        "dataframe/push_frequencies",
+        "dataframe/finish_frequencies",
+    ] {
+        list.push(mut frame.reached, exported(name, ["Dir"]))
+        list.push(mut frame.carried, carry(name, ["Dir"], []))
+    }
+    list.push(mut frame.reached, exported("dataframe/frequencies", []))
+    list.push(mut frame.carried, carry("dataframe/frequencies", ["Dir"], ["Dir"]))
+    let mut spill = receipt.Package(
+        id: "hirsel.ai/spill@1",
+        root: "s",
+        verdict: Kinds(["Dir"]),
+        witnesses: ["Dir"],
+        bindings: [
+            receipt.Binding(row: "hirsel.ai/dataframe@1: dependencies.spill", authority: None),
+        ],
+        reached: [],
+        carried: [],
+    )
+    for name in ["spill/open", "spill/open_join"] {
+        list.push(mut spill.reached, exported(name, []))
+        list.push(mut spill.carried, carry(name, ["Dir"], ["Dir"]))
+    }
+    for name in ["spill/drain", "spill/drain_join", "spill/drain_pairs", "spill/drain_u64"] {
+        list.push(mut spill.reached, exported(name, ["Dir"]))
+        list.push(mut spill.carried, carry(name, ["function"], []))
+    }
+    for name in [
+        "spill/push",
+        "spill/push_left",
+        "spill/push_pair",
+        "spill/push_right",
+        "spill/push_u64",
+    ] {
+        list.push(mut spill.reached, exported(name, ["Dir"]))
+        list.push(mut spill.carried, carry(name, ["Dir"], []))
+    }
+    let collections = receipt.Package(
+        id: "hirsel.ai/collections@1",
+        root: "c",
+        verdict: Conditional,
+        witnesses: [],
+        bindings: [
+            receipt.Binding(
+                row: "hirsel.ai/dataframe@1: dependencies.collections",
+                authority: None,
+            ),
+        ],
+        reached: [
+            exported("heap/top_k", []),
+            exported("radix/prefix_scan", []),
+            exported("dlist/remove", []),
+            exported("reduce/partition", []),
+        ],
+        carried: [carry("reduce/partition", ["function"], [])],
+    )
+    let parquet = receipt.Package(
+        id: "hirsel.ai/parquet@3",
+        root: "q",
+        verdict: Kinds(["Tasks"]),
+        witnesses: ["Tasks"],
+        bindings: [
+            receipt.Binding(row: "hirsel.ai/dataframe@1: dependencies.parquet", authority: None),
+        ],
+        reached: [exported("parquet/open", []), exported("parquet/writer_parallel", ["Tasks"])],
+        carried: [carry("parquet/writer_parallel", ["Tasks"], ["Tasks"])],
+    )
+    let bitpack = receipt.Package(
+        id: "hirsel.ai/bitpack@1",
+        root: "b",
+        verdict: Pure,
+        witnesses: [],
+        bindings: [
+            receipt.Binding(row: "hirsel.ai/parquet@3: dependencies.bitpack", authority: None),
+        ],
+        reached: [exported("bitpack/bits_read", [])],
+        carried: [],
+    )
+    let receipt.Receipt(
+        packages: take rest,
+    ) = snappy_card("hirsel.ai/parquet@3: dependencies.snappy", None, [])
+    let mut pkgs: List[
+        receipt.Package,
+    ] = [take frame, take spill, take collections, take parquet, take bitpack]
+    for take pkg in take rest {
+        list.push(mut pkgs, take pkg)
+    }
+    receipt.Receipt(packages: take pkgs)
+}
+
+@test
+fn dataframe_keeps_each_grant_on_its_own_exports() -> Result[(), String] {
+    let packed = of("hirsel.ai/dataframe@1", "p")
+    let good = dataframe_card()
+    assert(policy.check(good, "dataframe", packed) == Ok(()))
+    for k in 0u64 .. 14 {
+        let mut bad = dataframe_card()
+        match k {
+            0 => {
+                bad.packages[0].bindings[0].authority = Some(["Dir", "Tasks"])
+            },
+            1 => {
+                bad.packages[0].carried[0].inputs = ["Tasks"]
+            },
+            2 => {
+                bad.packages[0].carried[1].outputs = ["Cores"]
+            },
+            3 => {
+                bad.packages[0].carried[2].inputs = ["Dir"]
+            },
+            4 => {
+                bad.packages[0].carried[7].outputs = []
+            },
+            5 => {
+                bad.packages[0].reached[3].kinds = ["Cores"]
+            },
+            6 => {
+                bad.packages[1].carried[2].inputs = ["Dir"]
+            },
+            7 => {
+                bad.packages[1].bindings[0].row = "hirsel.hdata: dependencies.spill"
+            },
+            8 => {
+                bad.packages[2].bindings[0].authority = Some([])
+            },
+            9 => {
+                bad.packages[2].carried[0].inputs = ["Cores"]
+            },
+            10 => {
+                bad.packages[3].witnesses = ["Dir"]
+            },
+            11 => {
+                bad.packages[0].carried[0].inputs = ["Cores", "Tasks", "Cores"]
+            },
+            12 => {
+                bad.packages[1].reached[0].operations = 1
+            },
+            _ => {
+                list.push(mut bad.packages[0].carried, carry("dataframe/frame_sort", ["Dir"], []))
+            },
+        }
+        let Error(_) = policy.check(bad, "dataframe", packed) else {
+            return Error("accepted dataframe grant change \(k)")
+        }
+    }
+    Ok(())
+}

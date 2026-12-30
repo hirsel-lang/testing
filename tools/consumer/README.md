@@ -28,6 +28,12 @@ The last command takes the library's name. It fails unless the audit covers ever
 [the policy](policy.hirsel) lists for that library. An unknown name, a refused or incomplete
 audit and unresolved authority fail too.
 
+For `dataframe`, use `hirsel add dataframe.hpkg --allow Dir,Tasks,Cores` and pass
+`dataframe` to the final command. Parallel joins and grouping use the worker grants.
+The policy checks directory use separately for Parquet reads and disk-backed
+frequencies, including the directory retained by each sorter. It checks the
+transitive bindings through DataFrame and Parquet as well.
+
 Pass `--package-store` to `pack`, `add`, `build` and `audit` if the repository vendors its
 dependencies. If it has Git dependencies and doesn't, run `hirsel fetch source --locked` first.
 

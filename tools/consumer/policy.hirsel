@@ -14,6 +14,8 @@ const OUTPUT: u64 = 64
 
 const CALLBACK: u64 = 128
 
+const CORES: u64 = 256
+
 const DRIVER: u64 = NET | CLOCK | TASKS
 
 const TLS_DRIVER: u64 = DRIVER | SECRET
@@ -27,6 +29,7 @@ fn mask(kinds: List[String]) -> u64 {
             "Net" => NET,
             "Clock" => CLOCK,
             "Tasks" => TASKS,
+            "Cores" => CORES,
             "Secret" => SECRET,
             "Dir" => DIR,
             "Stdin" => INPUT,
@@ -201,12 +204,17 @@ fn required(name: String) -> List[String] {
         ],
         "snapshot" => ["snapshot/accept", "snapshot/check", "snapshot/check_with_options"],
         "dataframe" => [
-            "dataframe/read_parquet",
             "dataframe/write_parquet",
             "dataframe/frame_filter",
             "dataframe/frame_group_by",
             "dataframe/frame_join",
             "dataframe/frame_sort",
+            "dataframe/frame_top_k",
+            "dataframe/frame_window",
+            "dataframe/partial_group_by",
+            "dataframe/merge_groups",
+            "dataframe/finish_groups",
+            "dataframe/frequency_batch",
         ],
         "grpc" => [
             "grpc/channel",
@@ -278,6 +286,8 @@ fn packages(profile: String) -> List[String] {
         "parquet" => ["hirsel.ai/parquet@3", "hirsel.ai/bitpack@1", "hirsel.ai/snappy@1"],
         "dataframe" => [
             "hirsel.ai/dataframe@1",
+            "hirsel.ai/collections@1",
+            "hirsel.ai/spill@1",
             "hirsel.ai/parquet@3",
             "hirsel.ai/bitpack@1",
             "hirsel.ai/snappy@1",
@@ -314,7 +324,8 @@ fn ceiling(name: String) -> u64 {
         "h2" => TLS_DRIVER,
         "llm" | "smtp" => CLIENT,
         "parquet" => TASKS,
-        "dataframe" | "snapshot" => DIR,
+        "dataframe" => DIR | TASKS | CORES,
+        "spill" | "snapshot" => DIR,
         "protoc_gen" => INPUT | OUTPUT,
         _ => 0,
     }
@@ -351,7 +362,6 @@ fn expected(name: String, export_name: String, listed: bool) -> u64 {
         "protoc_gen" if export_name == "main/main" => INPUT | OUTPUT,
         "llm" if export_name == "bedrock/sign" => SECRET,
         "llm" => CLIENT,
-        "dataframe" if export_name == "dataframe/read_parquet" => DIR,
         "snapshot" => DIR,
         _ => 0,
     }
@@ -366,36 +376,67 @@ fn pure_module(export_name: String) -> bool {
     false
 }
 
-fn verify(p: receipt.Package, name: String) -> Result[(), String] {
-    let strict = name == "collections" || name == "graph" || name == "verify"
-    let bound = ceiling(name)
-    let conditional = name == "verify"
-        || name == "collections"
-        || name == "schema_codegen"
-        || name == "source"
-        || name == "aws_sigv4"
-    let flexible = name == "parquet"
-    let matched = match p.verdict {
-        Pure => (bound == 0 && !conditional) || flexible,
-        Conditional => conditional || flexible,
-        Kinds(
-            ks,
-        ) => !conditional && ((bound != 0 && mask(ks) == bound) || (flexible && list.is_empty(ks))),
+/// (export, reached, taken, returned). Opening a sorter retains its directory.
+/// Draining it reaches that directory but carries only a callback.
+fn carried_exports(name: String) -> List[(String, u64, u64, u64)] {
+    match name {
+        "dataframe" => [
+            ("dataframe/read_parquet", DIR, DIR, 0),
+            ("dataframe/frame_join_parallel", TASKS | CORES, TASKS | CORES, 0),
+            ("dataframe/parallel_group_by", TASKS | CORES, TASKS | CORES, 0),
+            ("dataframe/col_map_bytes", 0, CALLBACK, 0),
+            ("dataframe/top_indices", 0, CALLBACK, 0),
+            ("dataframe/frequencies", 0, DIR, DIR),
+            ("dataframe/push_frequencies", DIR, DIR, 0),
+            ("dataframe/finish_frequencies", DIR, DIR, 0),
+        ],
+        "spill" => [
+            ("spill/open", 0, DIR, DIR),
+            ("spill/open_join", 0, DIR, DIR),
+            ("spill/push", DIR, DIR, 0),
+            ("spill/push_left", DIR, DIR, 0),
+            ("spill/push_pair", DIR, DIR, 0),
+            ("spill/push_right", DIR, DIR, 0),
+            ("spill/push_u64", DIR, DIR, 0),
+            ("spill/drain", DIR, CALLBACK, 0),
+            ("spill/drain_join", DIR, CALLBACK, 0),
+            ("spill/drain_pairs", DIR, CALLBACK, 0),
+            ("spill/drain_u64", DIR, CALLBACK, 0),
+        ],
+        _ => [],
     }
-    if !matched || mask(p.witnesses) & bound != mask(p.witnesses) {
-        return Error("unexpected verdict or witness for \(name)")
+}
+
+fn exact_kinds(kinds: List[String], bound: u64) -> bool {
+    mask(kinds) == bound && list.len(kinds) == int.widen(int.count_ones(bound))
+}
+
+fn dataframe_binding(p: receipt.Package, name: String) -> bool {
+    let source = match name {
+        "dataframe" => "hirsel.hdata",
+        "bitpack" | "snappy" => "hirsel.ai/parquet@3",
+        _ => "hirsel.ai/dataframe@1",
     }
+    if list.len(p.bindings) != 1 || p.bindings[0].row != "\(source): dependencies.\(name)" {
+        return false
+    }
+    match p.bindings[0].authority {
+        Some(grants) => name == "dataframe" && exact_kinds(grants, ceiling(name)),
+        None => name != "dataframe",
+    }
+}
+
+fn consumer_binding(
+    p: receipt.Package,
+    name: String,
+    bound: u64,
+    strict: bool,
+) -> Result[(), String] {
     let mut explicit = 0u64
     for b in p.bindings {
         if let Some(grants) = b.authority {
             explicit += 1
-            // dataframe only passes Tasks on: parquet, its dependency, needs the grant.
-            let granted = if name == "dataframe" {
-                bound | TASKS
-            } else {
-                bound
-            }
-            if mask(grants) != granted {
+            if mask(grants) != bound {
                 return Error("wrong grants for \(name)")
             }
         }
@@ -407,7 +448,57 @@ fn verify(p: receipt.Package, name: String) -> Result[(), String] {
     if (strict || name == "grpc" || name == "h2") && list.len(p.bindings) != 1 {
         return Error("extra consumer binding for \(name)")
     }
-    let exports = required(name)
+    Ok(())
+}
+
+fn verify(p: receipt.Package, name: String, profile: String) -> Result[(), String] {
+    let dataframe = profile == "dataframe"
+    let strict = name == "collections" || name == "graph" || name == "verify"
+    let bound = ceiling(name)
+    let conditional = name == "verify"
+        || name == "collections"
+        || name == "schema_codegen"
+        || name == "source"
+        || name == "aws_sigv4"
+    let flexible = name == "parquet" && !dataframe
+    let matched = match p.verdict {
+        Pure => (bound == 0 && !conditional) || flexible,
+        Conditional => conditional || flexible,
+        Kinds(ks) if dataframe => !conditional && bound != 0 && exact_kinds(ks, bound),
+        Kinds(
+            ks,
+        ) => !conditional && ((bound != 0 && mask(ks) == bound) || (flexible && list.is_empty(ks))),
+    }
+    if !matched || mask(p.witnesses) & bound != mask(p.witnesses) {
+        return Error("unexpected verdict or witness for \(name)")
+    }
+    if dataframe && (!exact_kinds(p.witnesses, bound) || !dataframe_binding(p, name)) {
+        return Error("wrong dataframe binding or witnesses for \(name)")
+    }
+    if !dataframe {
+        consumer_binding(p, name, bound, strict)?
+    }
+    let contract = carried_exports(name)
+    let mut exports = required(name)
+    if !list.is_empty(contract) {
+        if list.len(contract) != list.len(p.carried) {
+            return Error("unexpected carried export set for \(name)")
+        }
+        for (export_name, _, inputs, outputs) in contract {
+            list.push(mut exports, clone(export_name))
+            let mut found = false
+            for row in p.carried {
+                if row.name == export_name
+                    && exact_kinds(row.inputs, inputs)
+                    && exact_kinds(row.outputs, outputs) {
+                    found = true
+                }
+            }
+            if !found {
+                return Error("wrong carried authority in \(export_name)")
+            }
+        }
+    }
     for wanted in exports {
         let mut found = false
         for r in p.reached {
@@ -443,13 +534,22 @@ fn verify(p: receipt.Package, name: String) -> Result[(), String] {
             ) {
             return Error("unexpected export \(r.name)")
         }
-        let wanted = expected(name, r.name, listed)
+        let mut wanted = expected(name, r.name, listed)
+        for (export_name, reached, _, _) in contract {
+            if export_name == r.name {
+                wanted = reached
+            }
+        }
         let actual = mask(r.kinds)
-        let subset = (name == "llm" && r.name != "bedrock/sign") || flexible
-        if actual != wanted && (!subset || actual & wanted != actual) {
+        let subset = (name == "llm" && r.name != "bedrock/sign") || name == "parquet"
+        if (actual != wanted && (!subset || actual & wanted != actual))
+            || (dataframe && !exact_kinds(r.kinds, actual)) {
             return Error("wrong reached kinds for \(r.name)")
         }
-        if r.contained != 0 || r.provided != 0 || r.unresolved || (strict && r.operations != 0) {
+        if r.contained != 0
+            || r.provided != 0
+            || r.unresolved
+            || ((strict || dataframe) && r.operations != 0) {
             return Error("unresolved or indirect authority in \(r.name)")
         }
         if actual == 0 {
@@ -491,7 +591,6 @@ fn verify(p: receipt.Package, name: String) -> Result[(), String] {
             "aws_sigv4" => (a | b) & (SECRET | CALLBACK) == (a | b),
             "proto" | "bitpack" | "snappy" | "unicode" => false,
             "protoc_gen" => row.name == "main/main" && a == bound && b == 0,
-            "dataframe" => row.name == "dataframe/read_parquet" && a == DIR && b == 0,
             "parquet" => {
                 let allowed = CALLBACK | expected(name, row.name, true)
                 (a | b) & allowed == (a | b)
@@ -577,7 +676,7 @@ pkg fn closure(card: receipt.Receipt, profile: String) -> Result[(), String] {
                 return Error("wrong aws_sigv4 binding")
             }
         }
-        verify(p, name)?
+        verify(p, name, profile)?
     }
     for id in wanted {
         if !map.contains(seen, id) {
