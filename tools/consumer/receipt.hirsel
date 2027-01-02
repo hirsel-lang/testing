@@ -153,7 +153,12 @@ fn u64_field(doc: std.json.Json, at: String, key: String) -> Result[u64, Refusal
     }
 }
 
-fn reach(name: String, doc: std.json.Json, at: String) -> Result[Reach, Refusal] {
+fn reach(
+    name: String,
+    doc: std.json.Json,
+    at: String,
+    mut reached_ops: Map[String, ()],
+) -> Result[Reach, Refusal] {
     if option.is_some(field(doc, "contained")) {
         return refuse(path(at, "contained"), "unexpected authority field")
     }
@@ -169,11 +174,16 @@ fn reach(name: String, doc: std.json.Json, at: String) -> Result[Reach, Refusal]
             | std.json.Arr(..)
             | std.json.Obj(..) => true,
     }
+    let ops = strings_field(doc, at, "operations")?
+    let op_count = list.len(ops)
+    for op in ops {
+        map.insert(mut reached_ops, string.from(op), ())
+    }
     Ok(Reach(
         name: string.from(name),
         kinds: strings_field(doc, at, "kinds")?,
         wasm: list.len(strings_field(doc, at, "wasm")?),
-        operations: count_field(doc, at, "operations")?,
+        operations: op_count,
         provided: count_field(doc, at, "provided")?,
         unresolved,
     ))
@@ -226,9 +236,10 @@ fn package(doc: std.json.Json, at: String) -> Result[Package, Refusal] {
         return refuse(reached_at, "missing or not an object")
     }
     let mut reached: List[Reach] = list.new()
+    let mut reached_ops: Map[String, ()] = map.new()
     for m in reached_members {
         let name = text.as_string(m.key)
-        list.push(mut reached, reach(name, m.value, path(reached_at, name))?)
+        list.push(mut reached, reach(name, m.value, path(reached_at, name), mut reached_ops)?)
     }
     let carried_at = path(card_at, "carried")
     let Some(Obj(carried_members)) = field(card, "carried") else {
@@ -265,7 +276,10 @@ fn package(doc: std.json.Json, at: String) -> Result[Package, Refusal] {
     }
     let mut witnesses: List[String] = list.new()
     for m in w {
-        list.push(mut witnesses, string.from(text.as_string(m.key)))
+        let key = text.as_string(m.key)
+        if !map.contains(reached_ops, key) {
+            list.push(mut witnesses, string.from(key))
+        }
     }
     Ok(Package(
         root: text_field(doc, at, "root")?,
