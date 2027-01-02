@@ -51,6 +51,7 @@ jobs:
         hirsel.ai/consumer_check@1/main/exact_authority_per_export
         hirsel.ai/consumer_check@1/main/invalid_receipts_cannot_pass_as_empty_or_pure
         hirsel.ai/consumer_check@1/main/pack_header_and_refusals
+        hirsel.ai/consumer_check@1/main/parquet_allows_tasks_on_parallel_and_top_scans_only
         hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component
         hirsel.ai/testing@0/golden_laws/accept_updates_only_scratch
         hirsel.ai/testing@0/golden_laws/golden_equal_content_passes
@@ -114,7 +115,7 @@ jobs:
         hirsel.ai/evidence_cli@0/main/stored_obligations
         local/evidence_place@0/place/one_store
         local/evidence_place@0/place/prepared_head
-      floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":29,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":17,"tools/consumer":6,"tools/serve":2,"tools/bisect":6,"tools/bisect/codebase --grant Clock --grant Random":2,"tools/evidence/cli --grant Clock --grant Random --grant Tasks --grant Dir=.":1,"tools/evidence/place --grant Clock --grant Random --grant Tasks --grant Dir=. --grant Stdout --grant Telemetry":2}'
+      floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":29,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":17,"tools/consumer":7,"tools/serve":2,"tools/bisect":6,"tools/bisect/codebase --grant Clock --grant Random":2,"tools/evidence/cli --grant Clock --grant Random --grant Tasks --grant Dir=.":1,"tools/evidence/place --grant Clock --grant Random --grant Tasks --grant Dir=. --grant Stdout --grant Telemetry":2}'
       checks: |
         hirsel compute parity pure --export hirsel.ai/testing_pure@0/parity/sweep --input ""
   reference:

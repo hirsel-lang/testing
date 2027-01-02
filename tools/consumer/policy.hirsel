@@ -332,7 +332,8 @@ fn ceiling(name: String) -> u64 {
 }
 
 fn expected(name: String, export_name: String, listed: bool) -> u64 {
-    if name == "parquet" && string.ends_with(export_name, "_parallel") {
+    if name == "parquet"
+        && (string.ends_with(export_name, "_parallel") || export_name == "parquet/scan_files_top") {
         return TASKS
     }
     if !listed {

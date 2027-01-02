@@ -589,3 +589,68 @@ fn dataframe_keeps_each_grant_on_its_own_exports() -> Result[(), String] {
     }
     Ok(())
 }
+
+fn parquet_card(
+    take open_kinds: List[String],
+    take top_kinds: List[String],
+    take top_carried: List[String],
+) -> receipt.Receipt {
+    let parquet = receipt.Package(
+        id: "hirsel.ai/parquet@3",
+        root: "q",
+        verdict: Kinds(["Tasks"]),
+        witnesses: ["Tasks"],
+        bindings: [receipt.Binding(row: "consumer", authority: Some(["Tasks"]))],
+        reached: [
+            exported("parquet/open", take open_kinds),
+            exported("parquet/scan_files_parallel", ["Tasks"]),
+            exported("parquet/scan_files_top", take top_kinds),
+        ],
+        carried: [
+            carry("parquet/scan_files_parallel", ["function"], []),
+            carry("parquet/scan_files_top", take top_carried, []),
+        ],
+    )
+    let bitpack = receipt.Package(
+        id: "hirsel.ai/bitpack@1",
+        root: "b",
+        verdict: Pure,
+        witnesses: [],
+        bindings: [
+            receipt.Binding(row: "hirsel.ai/parquet@3: dependencies.bitpack", authority: None),
+        ],
+        reached: [exported("bitpack/bits_read", [])],
+        carried: [],
+    )
+    let receipt.Receipt(
+        packages: take rest,
+    ) = snappy_card("hirsel.ai/parquet@3: dependencies.snappy", None, [])
+    let mut pkgs: List[receipt.Package] = [take parquet, take bitpack]
+    for take pkg in take rest {
+        list.push(mut pkgs, take pkg)
+    }
+    receipt.Receipt(packages: take pkgs)
+}
+
+@test
+fn parquet_allows_tasks_on_parallel_and_top_scans_only() -> Result[(), String] {
+    let packed = of("hirsel.ai/parquet@3", "q")
+    assert(policy.check(parquet_card([], ["Tasks"], ["function"]), "parquet", packed) == Ok(()))
+    assert(
+        policy.check(parquet_card([], ["Tasks"], ["Tasks", "function"]), "parquet", packed)
+            == Ok(()),
+    )
+    assert(
+        policy.check(parquet_card(["Tasks"], ["Tasks"], ["function"]), "parquet", packed)
+            == Error("wrong reached kinds for parquet/open"),
+    )
+    assert(
+        policy.check(parquet_card([], ["Net"], ["function"]), "parquet", packed)
+            == Error("wrong reached kinds for parquet/scan_files_top"),
+    )
+    assert(
+        policy.check(parquet_card([], ["Tasks"], ["Dir"]), "parquet", packed)
+            == Error("unexpected carried authority in parquet/scan_files_top"),
+    )
+    Ok(())
+}
