@@ -20,15 +20,36 @@ jobs:
         with:
           seed: bootstrap-de549aea
           sha256: f5fd260944fcc4983cb5f7dc2e37b1dd50940adbcf2d210cf785aa9cec512a1c
+      - id: store
+        uses: hirsel-lang/.github/.github/actions/hirsel-package-store@2539bbe784d09a2adb3938eebacefaf711d8a0f7
+      - name: Configure the preview registry
+        run: |
+          XDG_CONFIG_HOME="$RUNNER_TEMP/xdg-config"
+          mkdir -p "$XDG_CONFIG_HOME/hirsel"
+          cat > "$XDG_CONFIG_HOME/hirsel/config.hdata" <<'HDATA'
+          user_v1.Config(
+              routes: [
+                  Route(
+                      prefix: HostPrefix("hirsel.ai"),
+                      url: "https://pkg.hirsel.ai",
+                      release_key: "pkg.hirsel.ai/log+ee71224e+AQK3oOLh5Of7WBgCTTtOqAmo3l9ze3UvDU93B+IMUNLm",
+                      status_key: "pkg.hirsel.ai/status+a062169c+AQXYpltyNmd9BNMXU0j8/ZBVYdDsh9mL5FRNcfV+3L0d",
+                      legal_key: "rwdIgW0t0iNMEmbGMP1ITHVmJQVikWfmpSF89kgMimA=",
+                      quorum: Preview,
+                  ),
+              ],
+          )
+          HDATA
+          printf 'XDG_CONFIG_HOME=%s\n' "$XDG_CONFIG_HOME" >> "$GITHUB_ENV"
       - working-directory: tools/reference
-        run: hirsel build . --frozen --grant LaunchDir=fixtures -o reference
+        run: hirsel build . --frozen --package-store "${{ steps.store.outputs.path }}" --grant LaunchDir=fixtures -o reference
       - run: tools/reference/reference --hirsel-dir=fixtures "$GITHUB_WORKSPACE/fixtures" -- "$GITHUB_WORKSPACE/fixtures/golden"
       - name: Run the package tests
         run: |
-          hirsel test . --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch --all --frozen --rerun --test-timeout 300 -j 2
-          hirsel test . --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component --all --frozen --rerun --test-timeout 300 -j 2
-          hirsel test . --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --filter /golden_laws/golden_
-          hirsel test . --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --grant 'Exec=fixtures/reference.hdata oracle' --exact hirsel.ai/testing@0/golden_laws/pinned_reference_and_denials
+          hirsel test . --package-store "${{ steps.store.outputs.path }}" --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch --all --frozen --rerun --test-timeout 300 -j 2
+          hirsel test . --package-store "${{ steps.store.outputs.path }}" --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component --all --frozen --rerun --test-timeout 300 -j 2
+          hirsel test . --package-store "${{ steps.store.outputs.path }}" --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --filter /golden_laws/golden_
+          hirsel test . --package-store "${{ steps.store.outputs.path }}" --all --frozen --rerun --test-timeout 300 -j 2 --fixture cases=fixtures/golden --grant Fs --grant Stdout --grant 'Exec=fixtures/reference.hdata oracle' --exact hirsel.ai/testing@0/golden_laws/pinned_reference_and_denials
       - id: oidc
         uses: hirsel-lang/.github/.github/actions/oidc-token-command@2539bbe784d09a2adb3938eebacefaf711d8a0f7
         with:
@@ -41,7 +62,8 @@ jobs:
           SOURCE_COMMIT: ${{ steps.oidc.outputs.source-commit }}
         run: >-
           hirsel publish .
+          --package-store "${{ steps.store.outputs.path }}"
           --oidc-subject "$SUBJECT"
           --oidc-context "$CONTEXT"
-          --oidc-token-command "$TOKEN_COMMAND"
+          --oidc-token-command "./$TOKEN_COMMAND"
           --source-commit "$SOURCE_COMMIT"

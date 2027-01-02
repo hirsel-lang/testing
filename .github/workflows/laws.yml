@@ -27,6 +27,11 @@ jobs:
         pure
         tools/consumer
         tools/serve
+        tools/bisect
+        tools/bisect/codebase
+        tools/evidence/lib
+        tools/evidence/cli
+        tools/evidence/place
       tests: |-
         . --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch
         . --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component
@@ -34,6 +39,10 @@ jobs:
         pure
         tools/consumer
         tools/serve
+        tools/bisect
+        tools/bisect/codebase --grant Clock --grant Random
+        tools/evidence/cli --grant Clock --grant Random --grant Tasks --grant Dir=.
+        tools/evidence/place --grant Clock --grant Random --grant Tasks --grant Dir=. --grant Stdout --grant Telemetry
       required: |-
         hirsel.ai/testing@0/laws/pep485_isclose_vectors
         hirsel.ai/consumer_check@1/main/a_malformed_audit_is_refused_where_it_is_wrong
@@ -94,7 +103,18 @@ jobs:
         hirsel.ai/testing_pure@0/vectors_laws/records_and_pairs_preserve_order_and_empty_values
         hirsel.ai/testing@0/diff/first_line_counts_only_newlines_before_each_mismatch
         hirsel.ai/testing_pure@0/diff/first_line_counts_only_newlines_before_each_mismatch
-      floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":28,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":16,"tools/consumer":6,"tools/serve":2}'
+        hirsel.ai/bisect@1/bisect/all_four_revision_histories
+        hirsel.ai/bisect@1/bisect/bad_heads_across_batches
+        hirsel.ai/bisect@1/bisect/balanced_line
+        hirsel.ai/bisect@1/bisect/boundaries
+        hirsel.ai/bisect@1/bisect/merge_and_skips
+        hirsel.ai/bisect@1/bisect/multiple_bad_heads
+        hirsel.ai/bisect_codebase@0/bisect_codebase/abort_discards_both_rows
+        hirsel.ai/bisect_codebase@0/host_laws/select_only_executed_receipts_from_this_project
+        hirsel.ai/evidence_cli@0/main/stored_obligations
+        local/evidence_place@0/place/one_store
+        local/evidence_place@0/place/prepared_head
+      floors: '{". --grant Fs --grant Stdout --filter /accept_laws/malformed_ --filter /accept_laws/duplicate_ --filter /accept_laws/a_bad_ --filter /accept_laws/accepted_ --filter /assert_laws/ --filter /diff/ --filter /laws/ --filter /normalize_laws/ --filter /scratch_laws/ --filter /vectors_laws/ --filter /golden_laws/accept_updates_only_scratch":29,". --fixture d=fixtures/work/links --exact hirsel.ai/testing@0/accept_laws/acceptance_refuses_every_link_component":1,". --grant Fs --grant Stdout --fixture cases=fixtures/golden --filter /golden_laws/golden_":4,"pure":17,"tools/consumer":6,"tools/serve":2,"tools/bisect":6,"tools/bisect/codebase --grant Clock --grant Random":2,"tools/evidence/cli --grant Clock --grant Random --grant Tasks --grant Dir=.":1,"tools/evidence/place --grant Clock --grant Random --grant Tasks --grant Dir=. --grant Stdout --grant Telemetry":2}'
       checks: |
         hirsel compute parity pure --export hirsel.ai/testing_pure@0/parity/sweep --input ""
   reference:

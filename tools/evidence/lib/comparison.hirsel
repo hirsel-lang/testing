@@ -173,7 +173,7 @@ fn compare_claim(
                 list.push(mut changes, "test_source")
                 if let Some(left) = view old.test_sha256 {
                     if let Some(right) = view new.test_sha256 {
-                        diff = Some(testing.diff.text(
+                        diff = Some(text_diff(
                             text_of(tx, s, result.unwrap(std.digest.from_hex(left)))?,
                             text_of(tx, s, result.unwrap(std.digest.from_hex(right)))?,
                         ))
@@ -287,4 +287,111 @@ pub fn compare_inputs(
         changed_paths: take paths,
         claims: take deltas,
     ))
+}
+
+fn split_lines(text: String) -> (List[String], bool) {
+    let mut lines: List[String] = []
+    let len = string.byte_len(text)
+    if len == 0 {
+        return (take lines, true)
+    }
+    let mut start: u64 = 0
+    while start < len {
+        match string.find(text, start, "\n") {
+            Some(end) => {
+                list.push(mut lines, string.from(string.slice(text, start, end)))
+                start = end + 1
+            },
+            None => {
+                list.push(mut lines, string.from(string.slice(text, start, len)))
+                return (take lines, false)
+            },
+        }
+    }
+    (take lines, true)
+}
+
+fn text_diff(left: String, right: String) -> String {
+    if left == right {
+        return string.new()
+    }
+    let (a, a_nl) = split_lines(left)
+    let (b, b_nl) = split_lines(right)
+    let an = list.len(a)
+    let bn = list.len(b)
+    let mut pre: u64 = 0
+    while pre < an && pre < bn && a[pre] == b[pre] {
+        pre += 1
+    }
+    let mut suf: u64 = 0
+    while pre + suf < an && pre + suf < bn && a[an - 1 - suf] == b[bn - 1 - suf] {
+        suf += 1
+    }
+    if pre + suf == an && pre + suf == bn && a_nl != b_nl && an > 0 {
+        suf = if suf > 0 {
+            suf - 1
+        } else {
+            0
+        }
+        if pre > an - 1 {
+            pre = an - 1
+        }
+    }
+    let ctx: u64 = 3
+    let a_start = if pre > ctx {
+        pre - ctx
+    } else {
+        0
+    }
+    let b_start = if pre > ctx {
+        pre - ctx
+    } else {
+        0
+    }
+    let a_end = if an - suf + ctx < an {
+        an - suf + ctx
+    } else {
+        an
+    }
+    let b_end = if bn - suf + ctx < bn {
+        bn - suf + ctx
+    } else {
+        bn
+    }
+    let a_count = a_end - a_start
+    let b_count = b_end - b_start
+    let a_head = if a_count == 0 {
+        a_start
+    } else {
+        a_start + 1
+    }
+    let b_head = if b_count == 0 {
+        b_start
+    } else {
+        b_start + 1
+    }
+    let mut out = string.new()
+    string.push(mut out, "@@ -\(a_head),\(a_count) +\(b_head),\(b_count) @@\n")
+    for i in a_start .. pre {
+        string.push(mut out, " \(a[i])\n")
+    }
+    for i in pre .. an - suf {
+        string.push(mut out, "-\(a[i])\n")
+        if i + 1 == an && !a_nl {
+            string.push(mut out, "\\ No newline at end of file\n")
+        }
+    }
+    for i in pre .. bn - suf {
+        string.push(mut out, "+\(b[i])\n")
+        if i + 1 == bn && !b_nl {
+            string.push(mut out, "\\ No newline at end of file\n")
+        }
+    }
+    for i in an - suf .. a_end {
+        string.push(mut out, " \(a[i])\n")
+        if i + 1 == an && !a_nl {
+            string.push(mut out, "\\ No newline at end of file\n")
+        }
+    }
+    take out
 }

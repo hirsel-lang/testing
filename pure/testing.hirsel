@@ -70,7 +70,7 @@ pub fn approx[F: float](a: F, b: F, rel: F, abs: F) -> bool {
     if float.eq(a, b) {
         return true
     }
-    if !finite(a) || !finite(b) {
+    if !std.float.is_finite(a) || !std.float.is_finite(b) {
         return false
     }
     let gap = float.abs(a - b)
@@ -82,9 +82,4 @@ pub fn approx[F: float](a: F, b: F, rel: F, abs: F) -> bool {
         right
     }
     float.le(gap, abs) || float.le(gap, rel * big)
-}
-
-fn finite[F: float](x: F) -> bool {
-    let zero = x - x
-    float.eq(zero, zero)
 }

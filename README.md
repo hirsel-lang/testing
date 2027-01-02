@@ -54,8 +54,9 @@ fn line_endings() {
 - `contains`, `starts_with` and `ends_with` check literal strings.
   `len(list, expected)` counts list elements, including bytes in `Bytes`.
 - `approx_f64(actual, expected, epsilon, max_ulps)` accepts exact equality
-  or finite values within either absolute epsilon or the specified number
-  of representable steps. Signed zeros share a step. NaNs always fail.
+  or finite values within either non-negative absolute epsilon or the specified
+  number of representable steps. Signed zeros share a step. NaNs and negative
+  or NaN `epsilon` values always fail.
 - `cli.exit(output, code)`, `cli.stdout(output, text)` and
   `cli.stderr(output, text)` inspect a `std.exec.Output` without spawning
   anything. A signal fails the exit check. Stream checks reject truncation
@@ -102,8 +103,8 @@ alone. Golden comparisons stay byte-exact.
 
 ```hirsel
 @test
-fn fixture(parent: Dir) -> Result[(), String] waits {
-    testing.scratch.with_dir(parent, fn(dir: Dir) -> Result[(), String] waits {
+fn fixture(parent: Dir) -> Result[(), String] {
+    testing.scratch.with_dir(parent, fn(dir: Dir) -> Result[(), String] {
         testing.scratch.write_tree(dir, [
             testing.scratch.File(path: "data/input", data: b"one\n"),
         ])?
@@ -125,7 +126,7 @@ rejects invalid UTF-8.
 ## Tables: `each`
 
 ```hirsel
-pub fn each[C, E](cases: List[C], body: scoped[view] fn(C) -> Result[(), E]) -> Result[(), Table[E]]
+pub fn each[C, E](cases: List[C], body: scoped[view] fn(C) -> Result[(), E] nowait) -> Result[(), Table[E]]
 pub type Table[E] = Rows(List[Row[E]]) | Refused(index: u64, rows: List[Row[E]])
 pub type Row[E] { index: u64, failure: Failure[E] }
 pub type Failure[E] = Returned(E) | Raised(kind: CauseKind, site: u64)
@@ -170,8 +171,8 @@ with the larger magnitude, so `approx(a, b, ..)` equals `approx(b, a, ..)`.
 ## Golden files: `golden.text` and `golden.value`
 
 ```hirsel
-pub fn golden.text(dir: Dir, out: Stdout, name: String, got: String) -> Result[(), Golden] waits
-pub fn golden.value[T: codec + readable](dir: Dir, out: Stdout, name: String, got: T) -> Result[(), Golden] waits
+pub fn golden.text(dir: Dir, out: Stdout, name: String, got: String) -> Result[(), Golden]
+pub fn golden.value[T: codec + readable](dir: Dir, out: Stdout, name: String, got: T) -> Result[(), Golden]
 pub type Golden = Differs(name: String, line: u64, diff: String) | Missing(name: String) |
     Unreadable(name: String, error: std.file.Error) | Unrenderable(name: String, reason: String) |
     BadName(name: String)
@@ -198,7 +199,7 @@ tests: Some(Tests(sources: [..], grants: [ReadOnlyDir("/abs/path/to/golden"), St
 
 ```hirsel
 @test
-fn renders(golden_dir: Dir, out: Stdout) -> Result[(), testing.golden.Golden] waits {
+fn renders(golden_dir: Dir, out: Stdout) -> Result[(), testing.golden.Golden] {
     testing.golden.text(golden_dir, out, "page", render(sample()))
 }
 ```

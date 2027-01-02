@@ -96,7 +96,7 @@ fn append(
 ) -> Result[u64, codebase.Error] {
     codebase.commit(
         mut db,
-        scoped fn(mut tx: store.Tx) -> Result[u64, codebase.Error] {
+        scoped fn(mut tx: store.Tx) -> Result[u64, codebase.Error] nowait {
             codebase.record_receipt(mut tx, s, request)
         },
     )
@@ -109,7 +109,7 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
     let access = codebase.reads(s)
     let start = codebase.commit(
         mut db,
-        scoped fn(mut tx: store.Tx) -> Result[codebase.Ref, codebase.Error] {
+        scoped fn(mut tx: store.Tx) -> Result[codebase.Ref, codebase.Error] nowait {
             codebase.create_project(
                 mut tx,
                 s,
@@ -161,7 +161,7 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
     noise.job.flags = ["--json", "--exact", "other"]
     codebase.commit(
         mut db,
-        scoped fn(mut tx: store.Tx) -> Result[(), codebase.Error] {
+        scoped fn(mut tx: store.Tx) -> Result[(), codebase.Error] nowait {
             for _ in 0u64 .. 69 {
                 let _ = codebase.record_receipt(mut tx, s, noise)?
             }
@@ -229,15 +229,39 @@ fn latest(
 ) -> Result[evidence.Comparison, codebase.Error] {
     codebase.look(
         db,
-        scoped fn(tx: store.Tx) -> Result[evidence.Comparison, codebase.Error] {
+        scoped fn(tx: store.Tx) -> Result[evidence.Comparison, codebase.Error] nowait {
             compare(tx, s, "list", "pkg", head.edition, head.edition)
         },
     )
 }
 
+resource type TempDir {
+    parent: Dir,
+    name: String,
+    armed: bool,
+} drop(t) {
+    if t.armed {
+        let _ = std.dir.remove_all(t.parent, t.name)
+    }
+}
+
+fn with_temp_dir(
+    parent: Dir,
+    body: scoped[view] fn(Dir) -> Result[(), String],
+) -> Result[(), String] {
+    let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES + 9)
+    string.push(mut name, "evidence-")
+    let mut guard = TempDir(parent, name: take name, armed: false)
+        ?=> |_| string.from("cannot reserve temp cleanup")
+    let dir = std.dir.create_temp(parent, mut guard.name)
+        ?=> |_| string.from("cannot create temp directory")
+    guard.armed = true
+    body(dir)
+}
+
 @test
 fn stored_obligations(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), String] {
-    testing.scratch.with_dir(
+    with_temp_dir(
         d,
         scoped fn(temp: Dir) -> Result[(), String] {
             exercise(temp, clock, r, tasks) ?=> |_| "cannot compare stored editions"

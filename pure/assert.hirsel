@@ -109,20 +109,28 @@ fn rank(x: f64) -> u64 {
     }
 }
 
-/// Accept exact equality or finite values within either absolute epsilon or max_ulps.
+/// Accept exact equality or finite values within either non-negative absolute epsilon or max_ulps.
+/// Negative or NaN epsilon always fails.
 pub fn approx_f64(actual: f64, expected: f64, epsilon: f64, max_ulps: u64) {
+    if !float.ge(epsilon, 0.0) {
+        fail(
+            "approx_f64 (epsilon \(epsilon), max ULPs \(max_ulps))\nexpected: \(expected)\n  actual: \(actual)",
+        )
+    }
     if testing.approx(actual, expected, 0.0, epsilon) {
         return
     }
-    let a = rank(actual)
-    let b = rank(expected)
-    let distance = if a > b {
-        a - b
-    } else {
-        b - a
-    }
-    if float.is_finite(actual) && float.is_finite(expected) && distance <= max_ulps {
-        return
+    if std.float.is_finite(actual) && std.float.is_finite(expected) {
+        let a = rank(actual)
+        let b = rank(expected)
+        let distance = if a > b {
+            a - b
+        } else {
+            b - a
+        }
+        if distance <= max_ulps {
+            return
+        }
     }
     fail(
         "approx_f64 (epsilon \(epsilon), max ULPs \(max_ulps))\nexpected: \(expected)\n  actual: \(actual)",

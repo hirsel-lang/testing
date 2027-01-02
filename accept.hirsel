@@ -120,7 +120,7 @@ pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome {
     let root = if into == "." {
         cwd
     } else {
-        match pin(cwd, into) {
+        match golden.pin_dir(cwd, into) {
             Ok(d) => d,
             Error(_) => return Outcome(written: 0, failure: Some(CannotOpen(string.from(into)))),
         }
@@ -142,7 +142,7 @@ pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome {
         }
         let dir = match found {
             Some(d) => d,
-            None => match pin(root, parent) {
+            None => match golden.pin_dir(root, parent) {
                 Ok(d) => {
                     list.push(mut opened, Opened(path: string.from(parent), dir: d))
                     d
@@ -176,29 +176,6 @@ pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome {
         written += 1
     }
     Outcome(written, failure: None)
-}
-
-// The directory `p` below `d`, opened one component at a time. `std.dir.narrow` never
-// follows a final symbolic link, so pinning each component in turn follows none at all,
-// even one that resolves inside `d`.
-fn pin(d: Dir, p: String) -> Result[Dir, ()] {
-    let mut at = d
-    let mut start: u64 = 0
-    let size = string.byte_len(p)
-    loop {
-        let end = match string.find(p, start, "/") {
-            Some(i) => i,
-            None => size,
-        }
-        let Ok(next) = std.dir.narrow(at, string.slice(p, start, end)) else {
-            return Error(())
-        }
-        at = next
-        if end == size {
-            return Ok(at)
-        }
-        start = end + 1
-    }
 }
 
 // `DIR/NAME.golden`, the path a block is reported under.

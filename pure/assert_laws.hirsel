@@ -164,6 +164,7 @@ fn float_thresholds() {
     assert.approx_f64(float.from_bits64(0x3ff0000000000001), 1.0, 0.0, 1)
     assert.approx_f64(-tiny, tiny, 0.0, 2)
     assert.approx_f64(-0.0, 0.0, 0.0, 0)
+    assert.approx_f64(1.0, 1.0, -0.0, 0)
     assert.approx_f64(inf, inf, 0.0, 0)
     let _ = failure(
         fn() {
@@ -178,6 +179,26 @@ fn float_thresholds() {
     let _ = failure(
         fn() {
             assert.approx_f64(inf, float.from_bits64(0x7fefffffffffffff), inf, 1)
+        },
+    )
+    let _ = failure(
+        fn() {
+            assert.approx_f64(float.from_bits64(0x3ff0000000000001), 1.0, -1.0, 1)
+        },
+    )
+    let _ = failure(
+        fn() {
+            assert.approx_f64(float.from_bits64(0x3ff0000000000001), 1.0, nan, 1)
+        },
+    )
+    let _ = failure(
+        fn() {
+            assert.approx_f64(1.0, 1.0, -1.0, 0)
+        },
+    )
+    let _ = failure(
+        fn() {
+            assert.approx_f64(1.0, 1.0, nan, 0)
         },
     )
     diagnostic(

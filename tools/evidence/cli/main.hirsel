@@ -12,7 +12,10 @@ fn report(
     codebase.inspect(
         pin,
         1099511627776,
-        scoped fn(tx: store.Tx, s: codebase.Reads) -> Result[evidence.Comparison, codebase.Error] {
+        scoped fn(
+            tx: store.Tx,
+            s: codebase.Reads,
+        ) -> Result[evidence.Comparison, codebase.Error] nowait {
             compare(tx, s, project, member, prior, current)
         },
     )

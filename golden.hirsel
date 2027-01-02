@@ -25,18 +25,31 @@ pub type Golden =
     | Unrenderable(name: String, reason: String)
     | BadName(name: String)
 
-// Pin every parent and open the final regular file without following links.
-fn reviewed(dir: Dir, path: String) -> Result[String, std.file.Error] {
-    let mut parent = dir
-    let mut start = 0u64
-    while let Some(end) = string.find(path, start, "/") {
-        parent = std.dir.narrow(parent, string.slice(path, start, end)) ?=> |e| Io(e)
+/// Opens the directory `path` below `dir` one component at a time without following symbolic links.
+pub fn pin_dir(dir: Dir, path: String) -> Result[Dir, IoError] {
+    let mut at = dir
+    let mut start: u64 = 0
+    let size = string.byte_len(path)
+    loop {
+        let end = match string.find(path, start, "/") {
+            Some(i) => i,
+            None => size,
+        }
+        at = std.dir.narrow(at, string.slice(path, start, end))?
+        if end == size {
+            return Ok(at)
+        }
         start = end + 1
     }
-    let leaf = std
-        .dir
-        .component(clone(list.slice(string.as_bytes(path), start, string.byte_len(path))))
-        ?=> |_| Io(Denied)
+}
+
+// Pin every parent and open the final regular file without following links.
+fn reviewed(dir: Dir, path: String) -> Result[String, std.file.Error] {
+    let (parent, leaf_str) = match string.rsplit_once(path, "/") {
+        Some((head, tail)) => (pin_dir(dir, head) ?=> |e| Io(e), tail),
+        None => (dir, path),
+    }
+    let leaf = std.dir.component(clone(string.as_bytes(leaf_str))) ?=> |_| Io(Denied)
     let mut file = std.dir.open_regular(parent, leaf) ?=> |e| Io(e)
     let mut contents: Bytes = list.with_capacity(4096)
     loop {

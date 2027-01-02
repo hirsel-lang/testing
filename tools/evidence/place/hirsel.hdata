@@ -1,7 +1,7 @@
 pkg_v1.Package(
     name: "local/evidence_place",
     version: "0.1.0",
-    min_hirsel: "0.6.0",
+    min_hirsel: "0.7.0",
     charge: ChargeV1,
     sources: [("place.hirsel", "place")],
     dependencies: [
@@ -10,10 +10,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/codebase",
                 major: 0,
-                root: "sha256:28bad4fe9e30b3d7d1658c10d835d055a0714c15f79a8a1a1925176e7d1743f4",
+                root: "sha256:3582fa803a4a9b752a84fc1c6ec8a2dbf4b312fca030905c16a1f57f4280daec",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/codebase",
-                    rev: "0099931abf9742901d6e56860a9e82e465a54142",
+                    rev: "98d3dad2cb6e689423a4df3449b702aea119d97a",
                     dir: Some("core"),
                 ),
                 authority: [Dir, Clock, Tasks],
@@ -21,19 +21,6 @@ pkg_v1.Package(
         ),
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         ("store", Toolchain(package: "store", major: 1, authority: [])),
-        (
-            "testing",
-            Published(
-                package: "hirsel.ai/testing",
-                major: 0,
-                root: "sha256:9f72c90178170feaaac29ba5a6f2ae9dec8f8a1595795dfa0af4e089fcd27342",
-                locator: Git(
-                    url: "https://github.com/hirsel-lang/testing",
-                    rev: "0916086285b67a81171a0dc86a3ab54e50e2c3e6",
-                ),
-                authority: [Dir, Stdout, Stderr, Args],
-            ),
-        ),
         ("evidence", Path(package: "hirsel.ai/evidence", major: 0, path: "../lib", authority: [])),
         ("runner", Toolchain(package: "runner", major: 1, authority: [])),
     ],

@@ -181,9 +181,33 @@ fn joined(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] {
     Ok(())
 }
 
+resource type TempDir {
+    parent: Dir,
+    name: String,
+    armed: bool,
+} drop(t) {
+    if t.armed {
+        let _ = std.dir.remove_all(t.parent, t.name)
+    }
+}
+
+fn with_temp_dir(
+    parent: Dir,
+    body: scoped[view] fn(Dir) -> Result[(), String],
+) -> Result[(), String] {
+    let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES + 9)
+    string.push(mut name, "evidence-")
+    let mut guard = TempDir(parent, name: take name, armed: false)
+        ?=> |_| string.from("cannot reserve temp cleanup")
+    let dir = std.dir.create_temp(parent, mut guard.name)
+        ?=> |_| string.from("cannot create temp directory")
+    guard.armed = true
+    body(dir)
+}
+
 @test
 fn one_store(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] {
-    testing.scratch.with_dir(
+    with_temp_dir(
         d,
         scoped fn(temp: Dir) -> Result[(), String] {
             joined(temp, tasks, c, r)
