@@ -7,7 +7,7 @@
 pub type Reach {
     name: String,
     kinds: List[String],
-    contained: u64,
+    wasm: u64,
     provided: u64,
     operations: u64,
     unresolved: bool
@@ -154,6 +154,9 @@ fn u64_field(doc: std.json.Json, at: String, key: String) -> Result[u64, Refusal
 }
 
 fn reach(name: String, doc: std.json.Json, at: String) -> Result[Reach, Refusal] {
+    if option.is_some(field(doc, "contained")) {
+        return refuse(path(at, "contained"), "unexpected authority field")
+    }
     let Some(u) = field(doc, "unresolved") else {
         return missing(at, "unresolved")
     }
@@ -169,7 +172,7 @@ fn reach(name: String, doc: std.json.Json, at: String) -> Result[Reach, Refusal]
     Ok(Reach(
         name: string.from(name),
         kinds: strings_field(doc, at, "kinds")?,
-        contained: count_field(doc, at, "contained")?,
+        wasm: list.len(strings_field(doc, at, "wasm")?),
         operations: count_field(doc, at, "operations")?,
         provided: count_field(doc, at, "provided")?,
         unresolved,

@@ -546,7 +546,7 @@ fn verify(p: receipt.Package, name: String, profile: String) -> Result[(), Strin
             || (dataframe && !exact_kinds(r.kinds, actual)) {
             return Error("wrong reached kinds for \(r.name)")
         }
-        if r.contained != 0
+        if r.wasm != 0
             || r.provided != 0
             || r.unresolved
             || ((strict || dataframe) && r.operations != 0) {

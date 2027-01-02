@@ -30,7 +30,7 @@ fn exported(name: String, take kinds: List[String]) -> receipt.Reach {
     receipt.Reach(
         name: clone(name),
         kinds: take kinds,
-        contained: 0,
+        wasm: 0,
         provided: 0,
         operations: 0,
         unresolved: false,
@@ -261,7 +261,7 @@ fn invalid_receipts_cannot_pass_as_empty_or_pure() -> Result[(), String] {
 }
 
 const PURE_ROW: String =
-    "{\"bindings\":[{\"authority\":[],\"row\":\"consumer: dependencies.decimal\"}],\"card\":{\"carried\":{},\"reached\":{\"decimal/add\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}},\"decimal/parse\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}}},\"verdict\":\"pure\",\"witness\":{}},\"id\":\"hirsel.ai/decimal@2\",\"root\":\"p\"}"
+    "{\"bindings\":[{\"authority\":[],\"row\":\"consumer: dependencies.decimal\"}],\"card\":{\"carried\":{},\"reached\":{\"decimal/add\":{\"wasm\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}},\"decimal/parse\":{\"wasm\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}}},\"verdict\":\"pure\",\"witness\":{}},\"id\":\"hirsel.ai/decimal@2\",\"root\":\"p\"}"
 
 fn pure_audit() -> String {
     "{\"v\":2,\"command\":\"audit\",\"exit\":0,\"exit_class\":\"ok\",\"result\":{\"packages\":[\(PURE_ROW)]},\"error\":null}"
@@ -299,13 +299,13 @@ fn a_pure_library_reaches_nothing() -> Result[(), String] {
         ),
         ("\"verdict\":\"pure\"", "\"verdict\":[]", "unexpected verdict or witness for decimal"),
         (
-            "\"decimal/add\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}},\"decimal/parse\":{\"contained\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}}",
+            "\"decimal/add\":{\"wasm\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}},\"decimal/parse\":{\"wasm\":[],\"kinds\":[],\"operations\":[],\"provided\":[],\"unresolved\":null,\"witness\":{}}",
             "",
             "missing exports for decimal",
         ),
         (
-            "\"decimal/add\":{\"contained\":[],\"kinds\":[]",
-            "\"decimal/add\":{\"contained\":[],\"kinds\":[\"Clock\"]",
+            "\"decimal/add\":{\"wasm\":[],\"kinds\":[]",
+            "\"decimal/add\":{\"wasm\":[],\"kinds\":[\"Clock\"]",
             "wrong reached kinds for decimal/add",
         ),
         (
@@ -314,8 +314,8 @@ fn a_pure_library_reaches_nothing() -> Result[(), String] {
             "unresolved or indirect authority in decimal/parse",
         ),
         (
-            "\"decimal/add\":{\"contained\":[],\"kinds\":[]",
-            "\"decimal/add\":{\"contained\":[\"Net\"],\"kinds\":[]",
+            "\"decimal/add\":{\"wasm\":[],\"kinds\":[]",
+            "\"decimal/add\":{\"wasm\":[\"Net\"],\"kinds\":[]",
             "unresolved or indirect authority in decimal/add",
         ),
         (
@@ -352,13 +352,28 @@ fn a_malformed_audit_is_refused_where_it_is_wrong() -> Result[(), String] {
         ("\"v\":2", "\"v\":2,\"v\":2", ""),
         ("\"decimal/parse\"", "\"decimal/add\"", "/result/packages/0/card/reached"),
         (
-            "\"decimal/add\":{\"contained\":[],\"kinds\":[]",
-            "\"decimal/add\":{\"contained\":[],\"kinds\":\"Net\"",
+            "\"decimal/add\":{\"wasm\":[],\"kinds\":[]",
+            "\"decimal/add\":{\"wasm\":[],\"kinds\":\"Net\"",
             "/result/packages/0/card/reached/decimal/add/kinds",
         ),
         (
-            "\"decimal/add\":{\"contained\":[]",
-            "\"decimal/add\":{\"contained\":{}",
+            "\"decimal/add\":{\"wasm\":[]",
+            "\"decimal/add\":{\"wasm\":{}",
+            "/result/packages/0/card/reached/decimal/add/wasm",
+        ),
+        (
+            "\"decimal/add\":{\"wasm\":[],",
+            "\"decimal/add\":{",
+            "/result/packages/0/card/reached/decimal/add/wasm",
+        ),
+        (
+            "\"decimal/add\":{\"wasm\":[]",
+            "\"decimal/add\":{\"wasm\":[false]",
+            "/result/packages/0/card/reached/decimal/add/wasm",
+        ),
+        (
+            "\"decimal/add\":{\"wasm\":[]",
+            "\"decimal/add\":{\"wasm\":[],\"contained\":[\"Net\"]",
             "/result/packages/0/card/reached/decimal/add/contained",
         ),
         (
