@@ -1,4 +1,4 @@
-fn read(d: Dir, path: String) -> String waits {
+fn read(d: Dir, path: String) -> String {
     let mut s = string.new()
     if let Error(_) = std.file.read_string_bounded(d, mut s, path, receipt.LIMIT) {
         fail("cannot read \(path)")
@@ -39,7 +39,7 @@ fn archives(output: String) -> Result[List[policy.Packed], String] {
     Ok(take found)
 }
 
-pub fn main(argv: Args, d: Dir) -> Result[(), Exit] waits {
+pub fn main(argv: Args, d: Dir) -> Result[(), Exit] {
     if args.len(argv) != 1 {
         return Error(Exit(status: 2))
     }
