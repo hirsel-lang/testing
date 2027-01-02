@@ -22,7 +22,7 @@ pub type Table[E] = Rows(List[Row[E]]) | Refused(index: u64, rows: List[Row[E]])
 /// primary cause's kind and site word.
 pub fn each[C, E](
     cases: List[C],
-    body: scoped[view] fn(C) -> Result[(), E],
+    body: scoped[view] fn(C) -> Result[(), E] nowait,
 ) -> Result[(), Table[E]] {
     let mut rows: List[Row[E]] = list.new()
     let mut index: u64 = 0
@@ -45,10 +45,10 @@ pub fn each[C, E](
 fn row[C, E](
     cases: List[C],
     at: u64,
-    body: scoped[view] fn(C) -> Result[(), E],
+    body: scoped[view] fn(C) -> Result[(), E] nowait,
 ) -> Result[Result[Result[(), E], Causes], Capacity] {
     isolate(
-        fn() -> Result[(), E] {
+        fn() -> Result[(), E] nowait {
             body(cases[at])
         },
     )

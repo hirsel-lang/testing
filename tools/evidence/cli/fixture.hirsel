@@ -41,7 +41,7 @@ fn fixture(
         take claims,
     ) = std.json.from_string_in_scope(format, text) ?=> |_| Failed("invalid claims.json")
     for take claim in take claims {
-        let canonical = std.json.text(claim) ?=> |_| Failed("cannot encode claim")
+        let canonical = std.json.to_string(claim) ?=> |_| Failed("cannot encode claim")
         let revision = std.digest.sha256_hex(string.as_bytes(canonical))
         list.push(mut intent.obligations, evidence.Obligation(revision, claim: take claim))
     }

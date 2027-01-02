@@ -21,7 +21,7 @@ fn diagnostic(root: String, lock: String, source: String, name: String, timeout:
 fn select_only_executed_receipts_from_this_project(
     c: Clock,
     r: Random,
-) -> Result[(), codebase.Error] waits {
+) -> Result[(), codebase.Error] {
     let mut db = store.memory(
         c,
         r,

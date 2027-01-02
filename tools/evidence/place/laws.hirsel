@@ -21,7 +21,7 @@ fn write(
     t: Tables,
     edit: Edit,
     abort: bool,
-) -> Result[Result[codebase.Ref, String], store.Error] waits {
+) -> Result[Result[codebase.Ref, String], store.Error] {
     let outcome = store.run_scoped(
         mut db,
         Some(1099511627776),
@@ -59,7 +59,7 @@ fn write(
     }
 }
 
-fn joined(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] waits {
+fn joined(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] {
     let spec = runner.directory_spec(
         code.describe(register),
         code.describe(schema),
@@ -83,7 +83,7 @@ fn joined(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] waits
         scoped fn(
             mut db: store.Db,
             t: Tables,
-        ) -> Result[(codebase.Ref, codebase.Ref), store.Error] waits {
+        ) -> Result[(codebase.Ref, codebase.Ref), store.Error] {
             let first = change(None, "v1", "stable output", "assert(got == expected)\n")
             let a = result.unwrap(write(mut db, t, first, false)?)
             let mut foreign = change(Some(a), "v1", "other project", "assert(false)\n")
@@ -115,7 +115,7 @@ fn joined(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] waits
             reader: store.Reader,
             snap: store.Snapshot,
             t: Tables,
-        ) -> Result[(), store.Error] waits {
+        ) -> Result[(), store.Error] {
             let seen = store.look_scoped(
                 reader,
                 snap,
@@ -182,10 +182,10 @@ fn joined(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] waits
 }
 
 @test
-fn one_store(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] waits {
+fn one_store(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] {
     testing.scratch.with_dir(
         d,
-        scoped fn(temp: Dir) -> Result[(), String] waits {
+        scoped fn(temp: Dir) -> Result[(), String] {
             joined(temp, tasks, c, r)
         },
     )
@@ -193,7 +193,7 @@ fn one_store(d: Dir, tasks: Tasks, c: Clock, r: Random) -> Result[(), String] wa
 
 type Session = runner.DirectorySession[(), Tables]
 
-fn seeded(mut db: store.Db, t: Tables, project: String) -> codebase.Ref waits {
+fn seeded(mut db: store.Db, t: Tables, project: String) -> codebase.Ref {
     let first = result
         .unwrap(codebase.commit(
         mut db,
@@ -268,7 +268,7 @@ fn dev() -> runner.Caller {
     store.Caller(issuer: 2, subject: b"dev")
 }
 
-fn compare_reads(mut db: store.Db, t: Tables, out: Stdout) -> Result[(), store.Error] waits {
+fn compare_reads(mut db: store.Db, t: Tables, out: Stdout) -> Result[(), store.Error] {
     let a = seeded(mut db, t, "prepared")
     let b = seeded(mut db, t, "direct")
     let mut update = change(Some(a), "v1", "same order", "assert(input == got)\n")
@@ -319,7 +319,7 @@ fn concurrent(
     take cap: store.SharedCapture,
     take edit: Edit,
     take ready: Arrivals,
-) -> PreparedSave waits {
+) -> PreparedSave {
     let pin = result.unwrap(shared_pin(cap))
     let seen = result
         .unwrap(codebase.inspect(
@@ -340,7 +340,7 @@ fn fork_saves(
     take cap: store.SharedCapture,
     tasks: Tasks,
     before: codebase.Ref,
-) -> (PreparedSave, PreparedSave) waits {
+) -> (PreparedSave, PreparedSave) {
     let (ready, gates): (Arrivals, Inbox[core.Client[()]]) = result.unwrap(conn.new(2, bytes 0))
     let a = change(Some(before), "v1", "stable", "assert(first == got)\n")
     let b = change(Some(before), "v2", "preserve ties", "assert(second == got)\n")
@@ -372,7 +372,7 @@ fn submit(
     stream: store.StreamId,
     position: u64,
     plan: PreparedSave,
-) -> Reply waits {
+) -> Reply {
     let args: std.codec.Codec[PreparedSave] = std.codec.of()
     let reply: std.codec.Codec[Reply] = std.codec.of()
     let key = result
@@ -421,7 +421,7 @@ fn submit(
     result.unwrap(std.codec.decode(reply, data))
 }
 
-fn open_session(d: Dir, c: Clock, r: Random, tasks: Tasks, migrate: bool) -> Session waits {
+fn open_session(d: Dir, c: Clock, r: Random, tasks: Tasks, migrate: bool) -> Session {
     let spec = result
         .unwrap(runner.directory_spec(
         code.describe(register),
@@ -442,28 +442,21 @@ fn open_session(d: Dir, c: Clock, r: Random, tasks: Tasks, migrate: bool) -> Ses
     ))
 }
 
-fn capture(mut session: Session, tasks: Tasks, c: Clock, r: Random) -> store.SharedCapture waits {
+fn capture(mut session: Session, tasks: Tasks, c: Clock, r: Random) -> store.SharedCapture {
     result
         .unwrap(runner.directory_session_write(
         mut session,
         tasks,
         c,
         r,
-        scoped fn(mut db: store.Db, _t: Tables) -> Result[store.SharedCapture, store.Error] waits {
+        scoped fn(mut db: store.Db, _t: Tables) -> Result[store.SharedCapture, store.Error] {
             let line = store.main_branch(db)
             store.db_share(mut db, line)
         },
     ))
 }
 
-fn verify(
-    mut session: Session,
-    tasks: Tasks,
-    c: Clock,
-    r: Random,
-    tip: codebase.Ref,
-    edit: Edit,
-) waits {
+fn verify(mut session: Session, tasks: Tasks, c: Clock, r: Random, tip: codebase.Ref, edit: Edit) {
     result
         .unwrap(runner.directory_session_read(
         mut session,
@@ -474,7 +467,7 @@ fn verify(
             reader: store.Reader,
             snap: store.Snapshot,
             t: Tables,
-        ) -> Result[(), store.Error] waits {
+        ) -> Result[(), store.Error] {
             let Seen(
                 _,
             ) = store.look_scoped(
@@ -527,7 +520,7 @@ fn verify(
 }
 
 @test
-fn prepared_head(tasks: Tasks, c: Clock, r: Random, trace: Telemetry, out: Stdout) waits {
+fn prepared_head(tasks: Tasks, c: Clock, r: Random, trace: Telemetry, out: Stdout) {
     let (dir, disk) = std.sim.fs.mount(tasks, c, std.sim.fs.new(), 262144, bytes 134217728)
     let mut session = open_session(dir, c, r, tasks, true)
     let before = result
@@ -536,7 +529,7 @@ fn prepared_head(tasks: Tasks, c: Clock, r: Random, trace: Telemetry, out: Stdou
         tasks,
         c,
         r,
-        scoped fn(mut db: store.Db, t: Tables) -> Result[codebase.Ref, store.Error] waits {
+        scoped fn(mut db: store.Db, t: Tables) -> Result[codebase.Ref, store.Error] {
             compare_reads(mut db, t, out)?
             Ok(seeded(mut db, t, "list"))
         },

@@ -7,7 +7,7 @@ fn report(
     member: String,
     prior: u64,
     current: u64,
-) -> Result[evidence.Comparison, codebase.Error] waits {
+) -> Result[evidence.Comparison, codebase.Error] {
     let pin = codebase.pinned(d, clock, 67108864)?
     codebase.inspect(
         pin,
@@ -18,7 +18,7 @@ fn report(
     )
 }
 
-fn run(argv: Args, d: Dir, clock: Clock, out: Stdout) -> Result[(), codebase.Error] waits {
+fn run(argv: Args, d: Dir, clock: Clock, out: Stdout) -> Result[(), codebase.Error] {
     let Some(store_path) = args.get(argv, 0) else {
         return Error(Failed(USAGE))
     }
@@ -41,12 +41,12 @@ fn run(argv: Args, d: Dir, clock: Clock, out: Stdout) -> Result[(), codebase.Err
         host.open_dir(d, clone(store_path)) ?=> |_| Failed("cannot open Store directory")
     }
     let result = report(db, clock, project, member, prior, current)?
-    let json = std.json.text(result) ?=> |_| Failed("cannot encode comparison")
+    let json = std.json.to_string(result) ?=> |_| Failed("cannot encode comparison")
     stdout.write_line(out, json) ?=> |_| Failed("cannot write comparison")
     Ok(())
 }
 
-pub fn main(argv: Args, d: Dir, clock: Clock, out: Stdout, err: Stderr) -> Result[(), Exit] waits {
+pub fn main(argv: Args, d: Dir, clock: Clock, out: Stdout, err: Stderr) -> Result[(), Exit] {
     if let Error(why) = run(argv, d, clock, out) {
         let detail = match why {
             Failed(message) => clone(message),

@@ -12,7 +12,7 @@ const USAGE: String = "usage: accept REPORT.json [DIR]\n"
 // The largest report accepted, in bytes.
 const MAX_REPORT: u64 = 1073741824
 
-pub fn main(argv: Args, cwd: Dir, out: Stdout, err: Stderr) -> Result[(), Exit] waits {
+pub fn main(argv: Args, cwd: Dir, out: Stdout, err: Stderr) -> Result[(), Exit] {
     let count = args.len(argv)
     if count < 2 || count > 3 {
         return refuse(err, USAGE)
@@ -77,7 +77,7 @@ pub fn main(argv: Args, cwd: Dir, out: Stdout, err: Stderr) -> Result[(), Exit] 
     refuse(err, m)
 }
 
-fn refuse(err: Stderr, message: String) -> Result[(), Exit] waits {
+fn refuse(err: Stderr, message: String) -> Result[(), Exit] {
     let _ = stderr.write(err, message)
     Error(Exit(status: 2))
 }
@@ -113,7 +113,7 @@ type Opened {
 /// one path component at a time, so no symbolic link is followed at any component, and
 /// writes nothing unless all open. Nothing outside DIR is written. Without blocks it opens
 /// and writes nothing.
-pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome waits {
+pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome {
     if list.len(blocks) == 0 {
         return Outcome(written: 0, failure: None)
     }
@@ -181,7 +181,7 @@ pub fn write(cwd: Dir, into: String, blocks: List[golden.Block]) -> Outcome wait
 // The directory `p` below `d`, opened one component at a time. `std.dir.narrow` never
 // follows a final symbolic link, so pinning each component in turn follows none at all,
 // even one that resolves inside `d`.
-fn pin(d: Dir, p: String) -> Result[Dir, ()] waits {
+fn pin(d: Dir, p: String) -> Result[Dir, ()] {
     let mut at = d
     let mut start: u64 = 0
     let size = string.byte_len(p)

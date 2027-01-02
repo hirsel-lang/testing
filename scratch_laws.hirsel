@@ -1,4 +1,4 @@
-fn only_sentinel(d: Dir) waits {
+fn only_sentinel(d: Dir) {
     let mut entries: List[std.dir.Entry] = list.new()
     result.unwrap(std.dir.list(d, mut entries, None))
     assert.len(entries, 1)
@@ -7,14 +7,14 @@ fn only_sentinel(d: Dir) waits {
 }
 
 @test
-fn scoped_tree_and_failure_cleanup(root: Dir) -> Result[(), String] waits {
+fn scoped_tree_and_failure_cleanup(root: Dir) -> Result[(), String] {
     scratch.with_dir(
         root,
-        fn(parent: Dir) -> Result[(), String] waits {
+        fn(parent: Dir) -> Result[(), String] {
             result.unwrap(std.file.write(parent, "sentinel", b"outside"))
             let got = scratch.with_dir(
                 parent,
-                fn(d: Dir) -> Result[String, String] waits {
+                fn(d: Dir) -> Result[String, String] {
                     scratch.write_tree(
                         d,
                         [
@@ -37,7 +37,7 @@ fn scoped_tree_and_failure_cleanup(root: Dir) -> Result[(), String] waits {
             only_sentinel(parent)
             let refused = scratch.with_dir(
                 parent,
-                fn(d: Dir) -> Result[(), String] waits {
+                fn(d: Dir) -> Result[(), String] {
                     scratch.write_tree(d, [scratch.File(path: "nested/file", data: b"temporary")])?
                     Error("body refused")
                 },
@@ -50,14 +50,14 @@ fn scoped_tree_and_failure_cleanup(root: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn invalid_tree_writes_nothing(root: Dir) -> Result[(), String] waits {
+fn invalid_tree_writes_nothing(root: Dir) -> Result[(), String] {
     scratch.with_dir(
         root,
-        fn(parent: Dir) -> Result[(), String] waits {
+        fn(parent: Dir) -> Result[(), String] {
             result.unwrap(std.file.write(parent, "sentinel", b"outside"))
             scratch.with_dir(
                 parent,
-                fn(d: Dir) -> Result[(), String] waits {
+                fn(d: Dir) -> Result[(), String] {
                     let rejected = scratch.write_tree(
                         d,
                         [
@@ -84,10 +84,10 @@ fn invalid_tree_writes_nothing(root: Dir) -> Result[(), String] waits {
 
 /// The usual limit is 1,024 open files, so a tree may not hold a handle for each entry.
 @test
-fn a_tree_may_exceed_the_open_file_limit(root: Dir) -> Result[(), String] waits {
+fn a_tree_may_exceed_the_open_file_limit(root: Dir) -> Result[(), String] {
     scratch.with_dir(
         root,
-        fn(d: Dir) -> Result[(), String] waits {
+        fn(d: Dir) -> Result[(), String] {
             let mut files: List[scratch.File] = list.new()
             for i in 0u64 .. 1100 {
                 list.push(

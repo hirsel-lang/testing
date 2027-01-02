@@ -15,8 +15,8 @@ resource type Temp {
 /// Reserve cleanup before creating anything. A raised assertion also drops the guard.
 pub fn with_dir[T](
     parent: Dir,
-    body: scoped[view] fn(Dir) -> Result[T, String] waits,
-) -> Result[T, String] waits {
+    body: scoped[view] fn(Dir) -> Result[T, String],
+) -> Result[T, String] {
     let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES + 5)
     string.push(mut name, "test-")
     let mut guard = Temp(parent, name: take name, armed: false)
@@ -33,7 +33,7 @@ pub type File {
 }
 
 /// Validate every path before creating parents or writing any files.
-pub fn write_tree(dir: Dir, files: List[File]) -> Result[(), String] waits {
+pub fn write_tree(dir: Dir, files: List[File]) -> Result[(), String] {
     for f in files {
         if !std.path.is_valid(f.path) {
             return Error("invalid fixture path: \(f.path)")
@@ -74,7 +74,7 @@ pub fn write_tree(dir: Dir, files: List[File]) -> Result[(), String] waits {
     Ok(())
 }
 
-pub fn read_text(dir: Dir, path: String) -> Result[String, String] waits {
+pub fn read_text(dir: Dir, path: String) -> Result[String, String] {
     if !std.path.is_valid(path) {
         return Error("invalid fixture path: \(path)")
     }

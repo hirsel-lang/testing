@@ -225,7 +225,7 @@ pub fn prepare_save(
 pub fn prepare_snapshot(
     take cap: store.SharedCapture,
     take edit: Edit,
-) -> Result[PreparedSave, SaveError] waits {
+) -> Result[PreparedSave, SaveError] {
     let pin = shared_pin(cap)?
     prepare_pinned(pin, edit)
 }
@@ -237,7 +237,7 @@ fn shared_pin(cap: store.SharedCapture) -> Result[codebase.Pin, SaveError] {
     Ok(codebase.pin_snapshot(take reader, store.read_only_snapshot(ro), t.access))
 }
 
-fn prepare_pinned(pin: codebase.Pin, edit: Edit) -> Result[PreparedSave, SaveError] waits {
+fn prepare_pinned(pin: codebase.Pin, edit: Edit) -> Result[PreparedSave, SaveError] {
     Ok(
         codebase.inspect(
             pin,

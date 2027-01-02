@@ -1,5 +1,5 @@
 @test
-fn abort_discards_both_rows(c: Clock, r: Random) -> Result[(), Error] waits {
+fn abort_discards_both_rows(c: Clock, r: Random) -> Result[(), Error] {
     let mut db = store.memory(
         c,
         r,

@@ -1,6 +1,6 @@
-fn failure(body: scoped[view] fn()) -> String {
+fn failure(body: scoped[view] fn() nowait) -> String {
     if let Ok(Error(causes)) = isolate(
-        fn() {
+        fn() nowait {
             body()
         },
     ) {
@@ -13,7 +13,7 @@ fn failure(body: scoped[view] fn()) -> String {
     fail("expected a Fail cause")
 }
 
-fn diagnostic(expected: String, body: scoped[view] fn()) {
+fn diagnostic(expected: String, body: scoped[view] fn() nowait) {
     let actual = failure(body)
     if actual != expected {
         fail("expected \(std.show.text(expected)), got \(std.show.text(actual))")

@@ -8,7 +8,7 @@ fn check(ok: bool, message: String) -> Result[(), String] {
     }
 }
 
-fn read(d: Dir, p: String) -> Option[String] waits {
+fn read(d: Dir, p: String) -> Option[String] {
     let mut s = string.new()
     match std.file.read_string(d, mut s, p) {
         Ok(()) => Some(take s),
@@ -38,7 +38,7 @@ fn block(name: String, content: String) -> golden.Block {
 }
 
 // The names in `d`'s root, sorted, joined by spaces.
-fn names(d: Dir) -> String waits {
+fn names(d: Dir) -> String {
     let mut entries: List[std.dir.Entry] = list.new()
     result.unwrap(std.dir.list(d, mut entries, None))
     let mut all: List[String] = list.new()
@@ -92,10 +92,10 @@ fn duplicate_names_must_agree() -> Result[(), String] {
 }
 
 @test
-fn a_bad_destination_changes_nothing(root: Dir) -> Result[(), String] waits {
+fn a_bad_destination_changes_nothing(root: Dir) -> Result[(), String] {
     scratch.with_dir(
         root,
-        fn(d: Dir) -> Result[(), String] waits {
+        fn(d: Dir) -> Result[(), String] {
             result.unwrap(std.dir.create_dir(d, "golden"))
             result.unwrap(std.file.write(d, "golden/a.golden", b"old\n"))
             let mut blocks: List[golden.Block] = list.new()
@@ -131,10 +131,10 @@ fn a_bad_destination_changes_nothing(root: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn accepted_files_hold_the_new_values(root: Dir) -> Result[(), String] waits {
+fn accepted_files_hold_the_new_values(root: Dir) -> Result[(), String] {
     scratch.with_dir(
         root,
-        fn(d: Dir) -> Result[(), String] waits {
+        fn(d: Dir) -> Result[(), String] {
             result.unwrap(std.dir.create_dir(d, "golden"))
             result.unwrap(std.dir.create_dir(d, "golden/sub"))
             result.unwrap(std.file.write(d, "golden/current.golden", b"kept\n"))
@@ -179,7 +179,7 @@ fn accepted_files_hold_the_new_values(root: Dir) -> Result[(), String] waits {
     )
 }
 
-fn link_ids(d: Dir) -> List[u64] waits {
+fn link_ids(d: Dir) -> List[u64] {
     let mut ids: List[u64] = []
     for name in ["work/golden/leaf.golden", "work/external", "work/alias", "work/golden/sub"] {
         let stat = result.unwrap(std.dir.stat(d, name))
@@ -192,7 +192,7 @@ fn link_ids(d: Dir) -> List[u64] waits {
 }
 
 @test
-fn acceptance_refuses_every_link_component(d: Dir) -> Result[(), String] waits {
+fn acceptance_refuses_every_link_component(d: Dir) -> Result[(), String] {
     let work = result.unwrap(std.dir.narrow(d, "work"))
     let root = result.unwrap(std.dir.narrow(work, "golden"))
     let a = block("a", "new\n")

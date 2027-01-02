@@ -21,7 +21,7 @@ fn save(
     head: codebase.Ref,
     claims: String,
     check: String,
-) -> Result[codebase.Ref, codebase.Error] waits {
+) -> Result[codebase.Ref, codebase.Error] {
     let mut files: List[codebase.ImportFile] = []
     for (
         name,
@@ -93,7 +93,7 @@ fn append(
     mut db: store.Db,
     s: codebase.Schema,
     request: codebase.RecordReceipt,
-) -> Result[u64, codebase.Error] waits {
+) -> Result[u64, codebase.Error] {
     codebase.commit(
         mut db,
         scoped fn(mut tx: store.Tx) -> Result[u64, codebase.Error] {
@@ -102,7 +102,7 @@ fn append(
     )
 }
 
-fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebase.Error] waits {
+fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebase.Error] {
     let opening = store.writer_opening(Directory, 536870912, store.default_settings())
     let mut db = store.open(tasks, d, clock, r, opening) ?=> Store
     let s = codebase.open_schema(mut db)?
@@ -192,7 +192,7 @@ fn exercise(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), codebas
     assert(left.evidence.status == "failed" && left.evidence.receipt == Some(red))
     assert(right.evidence.status == "passed" && right.evidence.receipt == Some(green))
     assert(string.contains(option.unwrap(clone(row.test_diff)), "got == expected"))
-    let json = result.unwrap(std.json.text(delta))
+    let json = result.unwrap(std.json.to_string(delta))
     assert(string.contains(json, "order changed") && string.contains(json, "test-kit"))
 
     let added = report(d, clock, "list", "pkg", b.edition, c.edition)?
@@ -226,7 +226,7 @@ fn latest(
     db: store.Db,
     s: codebase.Reads,
     head: codebase.Ref,
-) -> Result[evidence.Comparison, codebase.Error] waits {
+) -> Result[evidence.Comparison, codebase.Error] {
     codebase.look(
         db,
         scoped fn(tx: store.Tx) -> Result[evidence.Comparison, codebase.Error] {
@@ -236,10 +236,10 @@ fn latest(
 }
 
 @test
-fn stored_obligations(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), String] waits {
+fn stored_obligations(d: Dir, clock: Clock, r: Random, tasks: Tasks) -> Result[(), String] {
     testing.scratch.with_dir(
         d,
-        scoped fn(temp: Dir) -> Result[(), String] waits {
+        scoped fn(temp: Dir) -> Result[(), String] {
             exercise(temp, clock, r, tasks) ?=> |_| "cannot compare stored editions"
             Ok(())
         },

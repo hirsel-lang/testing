@@ -1,5 +1,5 @@
 // Bind the reviewed policy to this checkout. Only a literal directory may vary.
-pub fn main(argv: Args, fixtures: Dir) -> Result[(), Exit] waits {
+pub fn main(argv: Args, fixtures: Dir) -> Result[(), Exit] {
     let Some(path) = args.get(argv, 0) else {
         return Error(Exit(status: 2))
     }

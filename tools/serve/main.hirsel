@@ -22,7 +22,7 @@ fn visible(name: String) -> bool {
         && !string.contains(name, "\\")
 }
 
-fn file(web: Dir, parts: List[String]) -> Result[std.http.Response, std.http.HandlerError] waits {
+fn file(web: Dir, parts: List[String]) -> Result[std.http.Response, std.http.HandlerError] {
     let mut root = web
     let mut name = string.from("index.html")
     for i in 0u64 .. list.len(parts) {
@@ -65,7 +65,7 @@ fn serve_asset(
     scratch: Region,
     mut out: std.http.Responder,
     web: Dir,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let mut response = file(web, std.http.segments(req))?
     std.http.header(mut response, b"Cache-Control", b"no-cache")?
     Ok(Reply(take response))
@@ -79,7 +79,7 @@ pub fn main(
     tasks: Tasks,
     err: Stderr,
     out: Stdout,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     if args.len(argv) > 1 {
         return Error(Exit(status: 2))
     }

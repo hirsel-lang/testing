@@ -26,7 +26,7 @@ pub type Golden =
     | BadName(name: String)
 
 // Pin every parent and open the final regular file without following links.
-fn reviewed(dir: Dir, path: String) -> Result[String, std.file.Error] waits {
+fn reviewed(dir: Dir, path: String) -> Result[String, std.file.Error] {
     let mut parent = dir
     let mut start = 0u64
     while let Some(end) = string.find(path, start, "/") {
@@ -57,7 +57,7 @@ fn reviewed(dir: Dir, path: String) -> Result[String, std.file.Error] waits {
 /// Compares `got` with `NAME.golden` in `dir`. `Ok(())` when they are byte-equal. On
 /// `Differs` or `Missing` it first writes `got` to `out` as a pending block, which `accept`
 /// turns into the file. It never writes to `dir`.
-pub fn text(dir: Dir, out: Stdout, name: String, got: String) -> Result[(), Golden] waits {
+pub fn text(dir: Dir, out: Stdout, name: String, got: String) -> Result[(), Golden] {
     if !valid_name(name) {
         return Error(BadName(name: string.from(name)))
     }
@@ -95,7 +95,7 @@ pub fn value[T: codec + readable](
     out: Stdout,
     name: String,
     got: T,
-) -> Result[(), Golden] waits {
+) -> Result[(), Golden] {
     let prepared: Result[std.json.Format[T], std.json.TypedError] = std.json.typed()
     let Ok(format) = prepared else {
         return Error(Unrenderable(name: string.from(name), reason: "the type has no JSON format"))
@@ -117,7 +117,7 @@ pub fn value[T: codec + readable](
 
 // Writes the pending block for `name`. A failed write leaves the test failed by its
 // returned error; `accept` then has nothing to write for it.
-fn pending(out: Stdout, name: String, got: String) waits {
+fn pending(out: Stdout, name: String, got: String) {
     let mut head = string.from(MARK)
     string.push(mut head, name)
     string.push(mut head, " ")
